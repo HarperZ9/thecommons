@@ -1,6 +1,6 @@
 # Daylight Commons privacy policy
 
-Last updated: 2026-10-25.
+Last updated: 2026-10-28.
 
 Daylight Commons runs in your browser, and everything it reads or works out stays there. It talks
 to the site you are on, with that site's own session. Two features reach further, and both stay off
@@ -248,6 +248,16 @@ That is the whole list. Your data serves the features above and stays out of adv
 sale. Account labels show what each site discloses about an account, kept per site; Daylight
 Commons leaves who runs an account, and anyone's age, gender, ethnicity, religion or politics,
 unguessed.
+
+## More detail
+
+Who is responsible for which data, and the legal exemptions for personal, journalistic and research
+use, are in [Data protection](https://github.com/HarperZ9/daylight-commons/blob/main/DATA-PROTECTION.md).
+A person named or shown in material can use
+[Requests from people named or shown](https://github.com/HarperZ9/daylight-commons/blob/main/SUBJECT-REQUESTS.md).
+The [acceptable use policy](https://github.com/HarperZ9/daylight-commons/blob/main/ACCEPTABLE-USE.md)
+and the [legal notice](https://github.com/HarperZ9/daylight-commons/blob/main/LEGAL-NOTICE.md) apply
+alongside this policy.
 
 ## Changes
 

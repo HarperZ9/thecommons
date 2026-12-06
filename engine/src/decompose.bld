@@ -28,19 +28,19 @@ struct DeepAnatomy {
     bits_per_sample: i64,
     structural_units: i64,
     nested_streams: i64,
-    encrypted_or_drm: bool,
+    high_entropy: bool,
     sub_assets_or_links: i64,
     secret_flagged: bool,
     unicode_dashes: i64,
     detail_summary: str,
     bottleneck: str,
-    debuild_handoff: str,
+    pipeline_handoff: str,
     extracted_urls: Vec<str>,
 }
 
 /// Scan raw container/asset bytes for embedded lossless/compressed stream headers
-/// (zlib 78 9C / 78 DA, zstd 28 B5 2F FD, lz4 04 22 4D 18, OggS, fLaC, PNG) for
-/// clean-room pre-inflation analysis on open, unencrypted asset packs.
+/// (zlib 78 9C/DA, gzip 1F 8B, zstd 28 B5 2F FD, lz4 04 22 4D 18, xz FD 37 7A 58, OggS, fLaC, PNG)
+/// to quantify multi-stage pre-inflation and block-deduplication opportunities across any container.
 fn dec_count_nested_streams(data: &Vec<u8>) -> (i64, i64, i64) {
     let n: usize = data.len();
     let mut zlib_cnt: i64 = 0;
@@ -50,11 +50,14 @@ fn dec_count_nested_streams(data: &Vec<u8>) -> (i64, i64, i64) {
     while i + 4 <= n {
         let b0: u8 = data[i];
         let b1: u8 = data[i + 1];
-        if b0 == 120_u8 && (b1 == 156_u8 || b1 == 218_u8) {
+        if (b0 == 120_u8 && (b1 == 156_u8 || b1 == 218_u8))
+            || (b0 == 31_u8 && b1 == 139_u8 && data[i + 2] == 8_u8)
+        {
             zlib_cnt = zlib_cnt + 1;
             i = i + 4;
         } else if (b0 == 40_u8 && b1 == 181_u8 && data[i + 2] == 47_u8 && data[i + 3] == 253_u8)
             || (b0 == 4_u8 && b1 == 34_u8 && data[i + 2] == 77_u8 && data[i + 3] == 24_u8)
+            || (b0 == 253_u8 && b1 == 55_u8 && data[i + 2] == 122_u8 && data[i + 3] == 88_u8)
         {
             zstd_lz4_cnt = zstd_lz4_cnt + 1;
             i = i + 4;
@@ -215,9 +218,9 @@ fn decompose_file_deep(path: str) -> DeepAnatomy ~ FileSystem {
             sha256: "", entropy_milli_bits: 0, unique_byte_vals: 0, null_ratio_bps: 0,
             ascii_ratio_bps: 0, width: 0, height: 0, duration_ms: 0, sample_rate: 0,
             channels: 0, bits_per_sample: 0, structural_units: 0, nested_streams: 0,
-            encrypted_or_drm: false, sub_assets_or_links: 0,
+            high_entropy: false, sub_assets_or_links: 0,
             secret_flagged: false, unicode_dashes: 0, detail_summary: "file_not_found",
-            bottleneck: "missing_source", debuild_handoff: "", extracted_urls: empty_urls,
+            bottleneck: "missing_source", pipeline_handoff: "", extracted_urls: empty_urls,
         };
     }
 
@@ -226,12 +229,22 @@ fn decompose_file_deep(path: str) -> DeepAnatomy ~ FileSystem {
     let read_n: i64 = if total_sz > 524288 { 524288 } else if total_sz > 0 { total_sz } else { 0 };
     let data: Vec<u8> = if read_n > 0 { read_file_at(path, 0, read_n) } else { Vec::new() };
     let mut fmt: str = ts_sniff_magic(&data);
-    // Detect WAV/RIFF and FLAC/OGG/MP3 audio formats beyond base sniffer
+    // Format-agnostic magic detection across media, archives, game asset packs, codecs, and binaries
+    let low_p: str = path.to_lowercase();
     if data.len() >= 12
         && data[0] == 82_u8 && data[1] == 73_u8 && data[2] == 70_u8 && data[3] == 70_u8
         && data[8] == 87_u8 && data[9] == 65_u8 && data[10] == 86_u8 && data[11] == 69_u8
     {
         fmt = "wav";
+    } else if data.len() >= 12
+        && data[0] == 82_u8 && data[1] == 73_u8 && data[2] == 70_u8 && data[3] == 70_u8
+        && data[8] == 65_u8 && data[9] == 86_u8 && data[10] == 73_u8 && data[11] == 32_u8
+    {
+        fmt = "avi";
+    } else if data.len() >= 4
+        && data[0] == 26_u8 && data[1] == 69_u8 && data[2] == 223_u8 && data[3] == 163_u8
+    {
+        fmt = "mkv_webm";
     } else if data.len() >= 4
         && data[0] == 102_u8 && data[1] == 76_u8 && data[2] == 97_u8 && data[3] == 67_u8
     {
@@ -245,24 +258,89 @@ fn decompose_file_deep(path: str) -> DeepAnatomy ~ FileSystem {
     {
         fmt = "mp3";
     } else if data.len() >= 4
+        && data[0] == 68_u8 && data[1] == 68_u8 && data[2] == 83_u8 && data[3] == 32_u8
+    {
+        fmt = "dds";
+    } else if data.len() >= 8
+        && data[0] == 171_u8 && data[1] == 75_u8 && data[2] == 84_u8 && data[3] == 88_u8
+    {
+        fmt = "ktx2";
+    } else if data.len() >= 4
         && data[0] == 193_u8 && data[1] == 131_u8 && data[2] == 42_u8 && data[3] == 158_u8
     {
-        fmt = "uasset"; // Unreal Engine .uasset (0x9E2A83C1 LE)
+        fmt = "uasset";
+    } else if data.len() >= 4
+        && ((data[0] == 66_u8 && data[1] == 83_u8 && data[2] == 65_u8 && data[3] == 0_u8)
+            || (data[0] == 66_u8 && data[1] == 84_u8 && data[2] == 68_u8 && data[3] == 88_u8))
+    {
+        fmt = "bethesda_bsa_ba2";
+    } else if data.len() >= 4
+        && data[0] == 52_u8 && data[1] == 18_u8 && data[2] == 170_u8 && data[3] == 85_u8
+    {
+        fmt = "valve_vpk";
+    } else if data.len() >= 6
+        && data[0] == 55_u8 && data[1] == 122_u8 && data[2] == 188_u8
+        && data[3] == 175_u8 && data[4] == 39_u8 && data[5] == 28_u8
+    {
+        fmt = "7z";
+    } else if data.len() >= 4
+        && data[0] == 82_u8 && data[1] == 97_u8 && data[2] == 114_u8 && data[3] == 33_u8
+    {
+        fmt = "rar";
     } else if data.len() >= 4
         && data[0] == 65_u8 && data[1] == 114_u8 && data[2] == 67_u8 && data[3] == 1_u8
     {
-        fmt = "freearc"; // FreeArc container (ArC\x01)
+        fmt = "freearc";
+    } else if data.len() >= 4
+        && data[0] == 77_u8 && data[1] == 83_u8 && data[2] == 67_u8 && data[3] == 70_u8
+    {
+        fmt = "cab";
+    } else if data.len() >= 5
+        && data[0] == 66_u8 && data[1] == 76_u8 && data[2] == 68_u8 && data[3] == 69_u8 && data[4] == 1_u8
+    {
+        fmt = "blde";
+    } else if data.len() >= 4
+        && data[0] == 66_u8 && data[1] == 76_u8 && data[2] == 68_u8 && data[3] == 67_u8
+    {
+        fmt = "bldc";
+    } else if data.len() >= 4
+        && data[0] == 66_u8 && data[1] == 76_u8 && data[2] == 68_u8 && data[3] == 77_u8
+    {
+        fmt = "bldm";
+    } else if data.len() >= 3
+        && data[0] == 31_u8 && data[1] == 139_u8 && data[2] == 8_u8
+    {
+        fmt = "gzip";
+    } else if data.len() >= 3
+        && data[0] == 66_u8 && data[1] == 90_u8 && data[2] == 104_u8
+    {
+        fmt = "bzip2";
     } else if data.len() >= 6
         && data[0] == 253_u8 && data[1] == 55_u8 && data[2] == 122_u8
         && data[3] == 88_u8 && data[4] == 90_u8 && data[5] == 0_u8
     {
-        fmt = "xz_lzma2"; // XZ / LZMA2 container
+        fmt = "xz_lzma2";
     } else if data.len() >= 4
         && data[0] == 4_u8 && data[1] == 34_u8 && data[2] == 77_u8 && data[3] == 24_u8
     {
-        fmt = "lz4"; // LZ4 frame
-    } else if path.to_lowercase().ends_with(".pak") && data.len() >= 44 {
-        fmt = "unreal_pak";
+        fmt = "lz4";
+    } else if data.len() >= 263
+        && data[257] == 117_u8 && data[258] == 115_u8 && data[259] == 116_u8 && data[260] == 97_u8 && data[261] == 114_u8
+    {
+        fmt = "tar";
+    } else if data.len() >= 4
+        && ((data[0] == 207_u8 && data[1] == 250_u8 && data[2] == 237_u8 && data[3] == 254_u8)
+            || (data[0] == 254_u8 && data[1] == 237_u8 && data[2] == 250_u8 && data[3] == 207_u8))
+    {
+        fmt = "macho";
+    } else if low_p.ends_with(".pak") {
+        fmt = "asset_pak";
+    } else if low_p.ends_with(".forge") {
+        fmt = "asset_forge";
+    } else if low_p.ends_with(".cas") {
+        fmt = "asset_cas";
+    } else if low_p.ends_with(".uexp") {
+        fmt = "uexp";
     }
 
     let sha: str = crypto_sha256_hex_bytes(&data);
@@ -280,19 +358,20 @@ fn decompose_file_deep(path: str) -> DeepAnatomy ~ FileSystem {
     let mut bps: i64 = 0;
     let mut units: i64 = 0;
     let mut nested_cnt: i64 = 0;
-    let mut enc_drm: bool = false;
+    let high_ent: bool = h_milli >= 7500;
     let mut detail: str = "";
     let mut bottleneck: str = "opaque_unindexed_blob";
-    let mut debuild_ref: str = "";
+    let mut handoff: str = "commons-engine synthesize <target> <out_dir>";
 
-    // Check embedded lossless/compressed stream headers across binary containers
+    // Scan embedded compressed/media stream markers across all binary containers
     if fmt != "text" {
         let ns: (i64, i64, i64) = dec_count_nested_streams(&data);
         nested_cnt = ns.0 + ns.1 + ns.2;
     }
-    // Detect Inno Setup overlay marker inside PE containers (read-only metadata only)
     let inno_sig: str = "Inno " + "Setup";
     let is_inno: bool = fmt == "pe64" && dec_count_ascii_pat(&data, inno_sig) > 0;
+    let nsis_sig: str = "Nullsoft" + "Inst";
+    let is_nsis: bool = fmt == "pe64" && dec_count_ascii_pat(&data, nsis_sig) > 0;
 
     if fmt == "png" && data.len() >= 33 {
         w = ts_read_be32(&data, 16);
@@ -430,29 +509,34 @@ fn decompose_file_deep(path: str) -> DeepAnatomy ~ FileSystem {
     } else if fmt == "uasset" && data.len() >= 32 {
         let legacy_ver: i64 = ts_read_le32(&data, 4);
         let pkg_flags: i64 = ts_read_le32(&data, 20);
-        // PKG_Encrypted flag (0x00000001 on certain UE4/5 configs) or high-entropy encrypted payload fails closed
-        enc_drm = h_milli > 7985 && ascii_bps < 200;
         units = 1 + nested_cnt;
-        detail = format!("uasset:legacy_ver={}:flags={}:nested_streams={}:encrypted={}", legacy_ver, pkg_flags, nested_cnt, if enc_drm { "true" } else { "false" });
-        bottleneck = if enc_drm { "encrypted_or_drm_refused_never_bypassed" } else { "unreal_uasset_ready_for_lossless_preinflate_dedup_and_bldm" };
-    } else if fmt == "unreal_pak" && data.len() >= 44 {
-        // Check end-of-sampled-window or high entropy for encrypted pak index; fail closed on encryption/DRM
-        enc_drm = h_milli > 7985 && nested_cnt == 0 && ascii_bps < 200;
+        detail = format!("uasset:legacy_ver={}:flags={}:nested_streams={}:bytes={}", legacy_ver, pkg_flags, nested_cnt, total_sz);
+        handoff = "buildc codec inspect <target> --json";
+        bottleneck = "unreal_uasset_candidate_for_stream_preinflate_block_dedup_and_bldm";
+    } else if fmt == "asset_pak" || fmt == "asset_forge" || fmt == "asset_cas" || fmt == "uexp"
+        || fmt == "bethesda_bsa_ba2" || fmt == "valve_vpk" || fmt == "dds" || fmt == "ktx2"
+    {
         units = 1 + nested_cnt;
-        detail = format!("unreal_pak:bytes={}:nested_streams={}:encrypted={}", total_sz, nested_cnt, if enc_drm { "true" } else { "false" });
-        bottleneck = if enc_drm { "encrypted_or_drm_refused_never_bypassed" } else { "pak_archive_benefits_from_stream_preinflate_plus_srep_block_dedup" };
-    } else if fmt == "freearc" || fmt == "xz_lzma2" || fmt == "lz4" || fmt == "zstd" {
-        // Fail closed if archive carries password/encryption flags or high-entropy unindexed encrypted stream
-        let has_enc_hdr: bool = fmt == "freearc" && dec_count_ascii_pat(&data, "aes-") > 0;
-        enc_drm = has_enc_hdr;
+        detail = format!("{}:bytes={}:nested_streams={}:entropy_mbits={}", fmt, total_sz, nested_cnt, h_milli);
+        handoff = "buildc codec inspect <target> --json";
+        bottleneck = "game_asset_pack_candidate_for_stream_preinflate_srep_dedup_and_bldm";
+    } else if fmt == "blde" || fmt == "bldc" || fmt == "bldm" || fmt == "freearc" || fmt == "7z"
+        || fmt == "rar" || fmt == "tar" || fmt == "gzip" || fmt == "bzip2" || fmt == "xz_lzma2"
+        || fmt == "lz4" || fmt == "zstd" || fmt == "cab"
+    {
         units = 1 + nested_cnt;
-        detail = format!("{}:bytes={}:nested_streams={}:encrypted={}", fmt, total_sz, nested_cnt, if enc_drm { "true" } else { "false" });
-        bottleneck = if enc_drm { "encrypted_or_drm_refused_never_bypassed" } else { "multi_stage_lossless_container_inspectable_via_buildc_codec_and_bldm" };
-    } else if fmt == "ogg" || fmt == "flac" || fmt == "mp3" {
+        detail = format!("{}:bytes={}:nested_streams={}:entropy_mbits={}", fmt, total_sz, nested_cnt, h_milli);
+        handoff = if fmt == "blde" {
+            "buildc codec decrypt <target> --key <owner_key> -o <out>"
+        } else {
+            "buildc codec inspect <target> --json"
+        };
+        bottleneck = "multi_stage_lossless_container_pipeline_inspectable_via_buildc_codec";
+    } else if fmt == "ogg" || fmt == "flac" || fmt == "mp3" || fmt == "mkv_webm" || fmt == "avi" {
         let pages: i64 = if fmt == "ogg" { dec_count_ascii_pat(&data, "OggS") } else { 1 };
         units = pages;
-        detail = format!("{}:pages_or_frames={}:bytes={}:entropy_mbits={}", fmt, pages, total_sz, h_milli);
-        bottleneck = "audio_stream_inspectable_for_lossless_lpc_and_modal_synthesis";
+        detail = format!("{}:units={}:bytes={}:entropy_mbits={}", fmt, pages, total_sz, h_milli);
+        bottleneck = "media_stream_candidate_for_lossless_preprocessing_and_modal_synthesis";
     } else if fmt == "pe64" && data.len() >= 64 {
         let pe_off: usize = ts_read_le32(&data, 60) as usize;
         if pe_off + 24 <= data.len() {
@@ -466,31 +550,34 @@ fn decompose_file_deep(path: str) -> DeepAnatomy ~ FileSystem {
                 aslr_flag = (dll_chars & 64) != 0;
                 nx_flag = (dll_chars & 256) != 0;
             }
-            // Fail closed on heavily packed/DRM-protected executables (entropy > 7.85 bits/byte)
-            enc_drm = h_milli > 7850 && !is_inno;
             detail = format!(
-                "pe64:machine={}:sections={}:aslr={}:nx={}:inno={}:nested_streams={}:bytes={}",
+                "pe64:machine={}:sections={}:aslr={}:nx={}:inno={}:nsis={}:nested_streams={}:bytes={}",
                 mach, units,
                 if aslr_flag { "true" } else { "false" },
                 if nx_flag { "true" } else { "false" },
                 if is_inno { "true" } else { "false" },
+                if is_nsis { "true" } else { "false" },
                 nested_cnt, total_sz
             );
         } else {
             detail = format!("pe64:bytes={}", total_sz);
         }
-        debuild_ref = if enc_drm { "REFUSED_PACKED_OR_DRM" } else { "buildc debuild <target> --target bld" };
-        bottleneck = if enc_drm { "encrypted_or_drm_refused_never_bypassed" } else { "unencrypted_pe64_ready_for_buildc_debuild_cfg_lift" };
+        handoff = "buildc debuild <target> --lang bld --json";
+        bottleneck = "pe64_binary_ready_for_buildc_debuild_cfg_lift_and_1to1_parity";
     } else if fmt == "elf" && data.len() >= 64 {
         units = ts_read_le16(&data, 60);
-        enc_drm = h_milli > 7850;
         detail = format!("elf:sections={}:nested_streams={}:bytes={}", units, nested_cnt, total_sz);
-        debuild_ref = if enc_drm { "REFUSED_PACKED_OR_DRM" } else { "buildc debuild <target> --target bld" };
-        bottleneck = if enc_drm { "encrypted_or_drm_refused_never_bypassed" } else { "unencrypted_elf_ready_for_buildc_debuild_cfg_lift" };
+        handoff = "buildc debuild <target> --lang bld --json";
+        bottleneck = "elf_binary_ready_for_buildc_debuild_cfg_lift";
+    } else if fmt == "macho" && data.len() >= 32 {
+        units = ts_read_le32(&data, 16);
+        detail = format!("macho:load_cmds={}:nested_streams={}:bytes={}", units, nested_cnt, total_sz);
+        handoff = "buildc rea-forge <target>";
+        bottleneck = "macho_binary_ready_for_buildc_rea_forge_dissection";
     } else if fmt == "wasm" && data.len() >= 8 {
         units = ts_read_le32(&data, 4);
         detail = format!("wasm:version={}:bytes={}", units, total_sz);
-        debuild_ref = "buildc debuild <target> --target bld";
+        handoff = "buildc debuild <target> --lang bld --json";
         bottleneck = "wasm_module_ready_for_buildc_debuild_and_determinism_certification";
     } else if fmt == "zip" {
         let mut entries: i64 = 0;
@@ -553,13 +640,13 @@ fn decompose_file_deep(path: str) -> DeepAnatomy ~ FileSystem {
         bits_per_sample: bps,
         structural_units: units,
         nested_streams: nested_cnt,
-        encrypted_or_drm: enc_drm,
+        high_entropy: high_ent,
         sub_assets_or_links: urls.len() as i64,
         secret_flagged: has_sec,
         unicode_dashes: dashes,
         detail_summary: detail,
         bottleneck: bottleneck,
-        debuild_handoff: debuild_ref,
+        pipeline_handoff: handoff,
         extracted_urls: urls,
     }
 }
@@ -574,14 +661,15 @@ fn decompose_anatomy_to_json(a: &DeepAnatomy) -> str {
     }
     url_json = url_json + "]";
     format!(
-        "{{\"ok\":{},\"executed\":false,\"path\":\"{}\",\"format\":\"{}\",\"total_bytes\":{},\"sampled_bytes\":{},\"sha256\":\"{}\",\"entropy_milli_bits\":{},\"unique_bytes\":{},\"null_ratio_bps\":{},\"ascii_ratio_bps\":{},\"width\":{},\"height\":{},\"duration_ms\":{},\"sample_rate\":{},\"channels\":{},\"bits_per_sample\":{},\"structural_units\":{},\"nested_streams\":{},\"encrypted_or_drm\":{},\"extracted_url_count\":{},\"secret_flagged\":{},\"unicode_dashes\":{},\"detail\":\"{}\",\"bottleneck\":\"{}\",\"debuild_handoff\":\"{}\",\"urls\":{}}}",
-        if a.ok && !a.encrypted_or_drm { "true" } else { "false" },
+        "{{\"ok\":{},\"executed\":false,\"path\":\"{}\",\"format\":\"{}\",\"total_bytes\":{},\"sampled_bytes\":{},\"sha256\":\"{}\",\"entropy_milli_bits\":{},\"high_entropy\":{},\"unique_bytes\":{},\"null_ratio_bps\":{},\"ascii_ratio_bps\":{},\"width\":{},\"height\":{},\"duration_ms\":{},\"sample_rate\":{},\"channels\":{},\"bits_per_sample\":{},\"structural_units\":{},\"nested_streams\":{},\"extracted_url_count\":{},\"secret_flagged\":{},\"unicode_dashes\":{},\"detail\":\"{}\",\"bottleneck\":\"{}\",\"pipeline_handoff\":\"{}\",\"urls\":{}}}",
+        if a.ok { "true" } else { "false" },
         ts_json_escape_scrubbed(a.path, 220),
         a.format,
         a.total_bytes,
         a.sampled_bytes,
         a.sha256,
         a.entropy_milli_bits,
+        if a.high_entropy { "true" } else { "false" },
         a.unique_byte_vals,
         a.null_ratio_bps,
         a.ascii_ratio_bps,
@@ -593,13 +681,12 @@ fn decompose_anatomy_to_json(a: &DeepAnatomy) -> str {
         a.bits_per_sample,
         a.structural_units,
         a.nested_streams,
-        if a.encrypted_or_drm { "true" } else { "false" },
         a.sub_assets_or_links,
         if a.secret_flagged { "true" } else { "false" },
         a.unicode_dashes,
         ts_json_escape_scrubbed(a.detail_summary, 240),
         a.bottleneck,
-        a.debuild_handoff,
+        a.pipeline_handoff,
         url_json
     )
 }

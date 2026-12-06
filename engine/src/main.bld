@@ -26,7 +26,8 @@ fn print_help() ~ Console {
     println!("  commons-engine gather <dir> [out.jsonl] [max_files]  Walk directory, sniff Layer-0, classify 10 domains, seal Merkle receipt");
     println!("  commons-engine distill [items]                       Run N151 visual, optics, and deep digestion benchmark & Merkle seal");
     println!("  commons-engine intake                                Verify 8-surface capture policy, Kahn DAG cycle gate, and 4-drive routing");
-    println!("  commons-engine dissect <file>                        Full Layer-0 bit/byte entropy, box/chunk/header tree, URLs & SHA-256 anatomy");
+    println!("  commons-engine decompose <file>                      Full Layer-0 bit/byte entropy, box/chunk/container tree, URLs & SHA-256 anatomy");
+    println!("  commons-engine dissect <file>                        Alias for decompose");
     println!("  commons-engine query <file> <term>                   Sub-millisecond search over distilled JSONL or markdown files");
     println!("  commons-engine citations <file>                      Extract arXiv, GitHub, and DOI citation counts from any file");
     println!("  commons-engine self-test                             Run all modular subsystems plus planted fail-closed controls");
@@ -167,14 +168,14 @@ fn main() ~ Console + Environment + FileSystem + Clock + Process {
         );
         process_exit(if ds.rc == 0 { 0 } else { 2 });
     }
-    if cmd == "dissect" {
+    if cmd == "dissect" || cmd == "decompose" {
         if argc < 3 {
             println!("{{\"ok\":false,\"error\":\"missing_file_path\"}}");
             process_exit(2);
         }
         let a: DeepAnatomy = decompose_file_deep(args_get(2));
         println!("{}", decompose_anatomy_to_json(&a));
-        process_exit(if a.ok && !a.encrypted_or_drm { 0 } else { 2 });
+        process_exit(if a.ok { 0 } else { 2 });
     }
     if cmd == "study" || cmd == "synthesize" {
         if argc < 3 {

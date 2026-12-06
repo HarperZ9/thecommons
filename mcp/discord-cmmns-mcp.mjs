@@ -1230,7 +1230,33 @@ export function createDiscordCmmnsMcpServer(options = {}) {
             const synthDir = path.join(targetDir, "native-synthesis");
             try {
               const studyRaw = execFileSync(nativeBin, ["study", targetDir, synthDir], { encoding: "utf8", timeout: 8000, windowsHide: true });
-              nativeAccelerator.study_synthesis = JSON.parse(String(studyRaw || "").trim());
+              const studyObj = JSON.parse(String(studyRaw || "").trim());
+              nativeAccelerator.study_synthesis = studyObj;
+              if (studyObj && (studyObj.debuild_candidates > 0 || studyObj.codec_candidates > 0)) {
+                const buildcBin = String(process.env.BUILDC_BIN || "buildc").trim();
+                const anatomyPath = path.join(synthDir, "STUDY_ANATOMY.jsonl");
+                if (existsSync(anatomyPath)) {
+                  const rows = readFileSync(anatomyPath, "utf8").split(/\r?\n/).filter(Boolean).map((l) => {
+                    try { return JSON.parse(l); } catch { return null; }
+                  }).filter(Boolean);
+                  const debuildReports = [];
+                  for (const row of rows) {
+                    if (debuildReports.length >= 4) break;
+                    if (row.pipeline_handoff && row.pipeline_handoff.startsWith("buildc debuild") && existsSync(row.path)) {
+                      try {
+                        const dbRaw = execFileSync(buildcBin, ["debuild", "--json", "--limit", "16", row.path], { encoding: "utf8", timeout: 10000, windowsHide: true });
+                        debuildReports.push({ path: row.path, tool: "buildc debuild", report: JSON.parse(String(dbRaw || "").trim()) });
+                      } catch { /* buildc optional in CI */ }
+                    } else if (row.pipeline_handoff && row.pipeline_handoff.startsWith("buildc codec") && existsSync(row.path)) {
+                      try {
+                        const cdRaw = execFileSync(buildcBin, ["codec", "inspect", "--json", row.path], { encoding: "utf8", timeout: 8000, windowsHide: true });
+                        debuildReports.push({ path: row.path, tool: "buildc codec inspect", report: JSON.parse(String(cdRaw || "").trim()) });
+                      } catch { /* buildc optional in CI */ }
+                    }
+                  }
+                  if (debuildReports.length > 0) nativeAccelerator.buildc_pipeline_reports = debuildReports;
+                }
+              }
             } catch {
               // Older commons-engine builds without `study` still return gather_report cleanly.
             }

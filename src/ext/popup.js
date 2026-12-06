@@ -56,6 +56,17 @@
     };
     $("discord-open-channel").addEventListener("click", () => openDiscord("channel"));
     $("discord-open-server").addEventListener("click", () => openDiscord("server"));
+    const relayBtn = $("discord-relay-toggle");
+    const drawRelay = (st) => {
+      const on = !!(st && st.enabled);
+      relayBtn.textContent = on ? (st.connected ? "Local MCP Relay Connected (Click to Disconnect)" : "Local MCP Relay On - Waiting for Server") : "Connect Local MCP Relay (127.0.0.1)";
+    };
+    chrome.runtime.sendMessage({ type: "pb-workstation-relay-status" }).then(drawRelay).catch(() => {});
+    relayBtn.addEventListener("click", async () => {
+      const cur = await chrome.runtime.sendMessage({ type: "pb-workstation-relay-status" }).catch(() => ({ enabled: false }));
+      const next = await chrome.runtime.sendMessage({ type: "pb-workstation-relay-toggle", enable: !(cur && cur.enabled), userApproved: true }).catch(() => null);
+      drawRelay(next);
+    });
   } else if ((isX || isReddit) && tab && tab.id != null) {
     $("social-bulk-hub").hidden = false;
     if (isX) $("x-shortcuts").hidden = false;

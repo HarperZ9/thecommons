@@ -69,17 +69,70 @@
     return { ok: true, verdict: "ALLOW", action: String(cmd && cmd.action || ""), targetUrl: String(cmd && cmd.targetUrl || "") };
   }
 
+  async function reportTabs(ws) {
+    if (!ws || ws.readyState !== 1 || typeof chrome === "undefined" || !chrome.tabs || !chrome.tabs.query) return;
+    try {
+      const tabs = await chrome.tabs.query({ url: ["https://discord.com/*", "https://ptb.discord.com/*", "https://canary.discord.com/*", "https://x.com/*", "https://www.reddit.com/*"] });
+      ws.send(JSON.stringify({
+        type: "cmmns-relay-tabs",
+        tabs: (tabs || []).map((t) => ({ id: t.id, url: t.url || "", title: t.title || "" })),
+      }));
+    } catch { /* ignore */ }
+  }
+
+  async function executeDiscordRelayAction(cmd) {
+    const action = String(cmd && cmd.action || "");
+    if (!/^discord_(scan_server|archive_channel|archive_server)$/.test(action)) return null;
+    if (typeof chrome === "undefined" || !chrome.tabs) return { ok: false, verdict: "REFUSE", reason: "chrome_tabs_unavailable" };
+    const p = (cmd && cmd.params) || {};
+    const guildId = String(p.guild_id || "").trim();
+    const channelId = String(p.channel_id || "").trim();
+    const targetUrl = String(cmd.targetUrl || (guildId ? `https://discord.com/channels/${guildId}${channelId ? `/${channelId}` : ""}` : "https://discord.com/channels/@me"));
+    const check = checkSensitiveTarget(targetUrl, cmd && cmd.context);
+    if (check.sensitive) return { ok: false, verdict: "HANDOFF", handoff_required: true, reason: check.reason };
+
+    const openTabs = await chrome.tabs.query({ url: ["https://discord.com/*", "https://ptb.discord.com/*", "https://canary.discord.com/*"] }).catch(() => []);
+    let tab = (openTabs || []).find((t) => guildId && String(t.url || "").includes(`/channels/${guildId}`)) || (openTabs || [])[0] || null;
+    if (!tab) {
+      tab = await chrome.tabs.create({ url: targetUrl, active: false });
+      await new Promise((r) => setTimeout(r, 2500));
+    } else if (guildId && !String(tab.url || "").includes(`/channels/${guildId}`)) {
+      await chrome.tabs.update(tab.id, { url: targetUrl });
+      await new Promise((r) => setTimeout(r, 2200));
+    }
+    if (globalThis.PBQuickBg && typeof PBQuickBg.ensureFreshTab === "function") {
+      await PBQuickBg.ensureFreshTab(tab.id).catch(() => {});
+    }
+    const resp = await chrome.tabs.sendMessage(tab.id, {
+      type: "pb-discord-relay-run",
+      action,
+      guildId,
+      channelId,
+      channelIds: Array.isArray(p.channel_ids) ? p.channel_ids : null,
+      maxMessages: Number(p.max_messages) || 0,
+      scrollHistory: p.scroll_history !== false,
+    }).catch((e) => ({ ok: false, error: String(e && e.message || e) }));
+    return { ok: !!(resp && resp.ok), verdict: resp && resp.ok ? "ALLOW" : "REFUSE", action, tabId: tab.id, targetUrl, detail: resp };
+  }
+
   function connect() {
     if (!enabled || killed || !isLoopbackWsUrl(wsUrl) || typeof WebSocket !== "function") return false;
     disconnect();
     const ws = new WebSocket(wsUrl);
     socket = ws;
-    ws.addEventListener("message", (ev) => {
+    ws.addEventListener("open", () => { reportTabs(ws); });
+    ws.addEventListener("message", async (ev) => {
       try {
         const msg = JSON.parse(String(ev.data || "{}"));
         if (msg.type === "cmmns-relay-command") {
-          const reply = handleIncomingCommand(msg);
-          ws.send(JSON.stringify({ type: "cmmns-relay-result", id: msg.id, ...reply }));
+          const base = handleIncomingCommand(msg);
+          if (!base.ok) {
+            ws.send(JSON.stringify({ type: "cmmns-relay-result", id: msg.id, ...base }));
+            return;
+          }
+          const discordReply = await executeDiscordRelayAction(msg);
+          ws.send(JSON.stringify({ type: "cmmns-relay-result", id: msg.id, ...(discordReply || base) }));
+          reportTabs(ws);
         }
       } catch { /* ignore */ }
     });

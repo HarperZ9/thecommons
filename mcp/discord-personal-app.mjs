@@ -25,6 +25,7 @@ import {
   loadDiscordConfig,
   validateBotToken,
 } from "./discord-cmmns-mcp.mjs";
+import { DEFAULT_PORT as RELAY_PORT, createCmmnsRelay } from "../relay/cmmns-relay.mjs";
 
 const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 const EPHEMERAL_FLAG = 64;
@@ -101,6 +102,8 @@ export async function dispatchDiscordInteraction(payload, mcpServer, opts = {}) 
     title: optMap.title || undefined,
     text: optMap.text || "",
     query: optMap.query || "",
+    scope: optMap.scope || "server",
+    max_pages: optMap.max_pages || 3,
     limit: optMap.limit || 25,
     receipt: parsedReceipt,
     target_message: targetMessage,
@@ -110,6 +113,11 @@ export async function dispatchDiscordInteraction(payload, mcpServer, opts = {}) 
   const lines = [];
   if (!res.ok) {
     lines.push(`CMMNS refused (${res.reason || "error"}).`);
+    if (res.detail) lines.push(String(res.detail).slice(0, 300));
+  } else if (cmdName === "cmmns-archive") {
+    lines.push(`Dispatched ${res.result.mode || "server"} bulk archive for server ${guildId} through your opted-in local account session.`);
+    lines.push(`Target: ${res.result.target_url || `https://discord.com/channels/${guildId}`}`);
+    lines.push(`Receipt SHA-256: ${res.receipt.receipt_sha256.slice(0, 24)}`);
   } else if (cmdName === "CMMNS Save & Study") {
     lines.push(`Saved message ${targetMessage ? targetMessage.id : ""} to Study.`);
     lines.push(`Folder: ${res.result.out_dir}`);
@@ -296,6 +304,19 @@ async function main() {
       console.log(`[cmmns-discord] Personal App Interactions endpoint listening on http://${host}:${port}/interactions`);
       console.log(`[cmmns-discord] Expose over HTTPS via: tailscale funnel ${port}`);
     });
+    if (flags.relay) {
+      const relayPort = Number(flags["relay-port"]) || RELAY_PORT;
+      const relay = createCmmnsRelay({ host: "127.0.0.1", port: relayPort });
+      const addr = await relay.start();
+      if (flags["enable-relay"]) {
+        await fetch(`${addr.url}/enable`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userApproved: true }),
+        }).catch(() => {});
+      }
+      console.log(`[cmmns-discord] Loopback Chrome Account Relay listening on ws://127.0.0.1:${addr.port}/ws (click 'MCP Relay: On' inside Chrome Discord drawer)`);
+    }
     if (flags.gateway) startGuildGateway(mcpServer);
     return;
   }

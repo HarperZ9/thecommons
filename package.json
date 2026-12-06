@@ -39,7 +39,7 @@
     "discord:mcp": "node mcp/discord-cmmns-mcp.mjs",
     "discord:status": "node mcp/discord-personal-app.mjs status",
     "discord:register": "node mcp/discord-personal-app.mjs register-commands",
-    "discord:serve": "node mcp/discord-personal-app.mjs serve"
+    "discord:serve": "node mcp/discord-personal-app.mjs serve --relay"
   },
   "license": "AGPL-3.0-only",
   "keywords": [

@@ -23,6 +23,7 @@ import {
   dispatchDiscordInteraction,
   verifyDiscordSignature,
 } from "../mcp/discord-personal-app.mjs";
+import { createCmmnsRelay } from "../relay/cmmns-relay.mjs";
 import { verifyBundleSeals } from "../pipeline/auto-study-hook.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -103,7 +104,7 @@ test("MCP server boots lazily without a token, exposes 9 schema-valid tools, and
   assert.deepEqual(ping.result, {});
 
   const listRes = await server.handleJsonRpc({ jsonrpc: "2.0", id: 3, method: "tools/list" });
-  assert.equal(listRes.result.tools.length, 9);
+  assert.equal(listRes.result.tools.length, 11);
   for (const t of listRes.result.tools) {
     assert.equal(t.inputSchema && t.inputSchema.type, "object", `${t.name} must expose JSON Schema inputSchema`);
   }
@@ -296,5 +297,96 @@ test("Personal User-Installed App Ed25519 signature check and right-click Save &
     assert.equal(verifyBundleSeals(localDir).ok, true);
   } finally {
     rmSync(archiveRoot, { recursive: true, force: true });
+  }
+});
+
+test("Member-server bulk archiving dispatches via opt-in 127.0.0.1 account relay and official Discord Data Package imports & seals", async () => {
+  // 1. Live 127.0.0.1 loopback relay + simulated opted-in Chrome extension Discord tab
+  const relay = createCmmnsRelay({ host: "127.0.0.1", port: 0 });
+  const addr = await relay.start();
+  let ws;
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "cmmns-discord-member-"));
+  try {
+    await fetch(`${addr.url}/enable`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userApproved: true }),
+    });
+    ws = new WebSocket(`ws://127.0.0.1:${addr.port}/ws`);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener("open", resolve, { once: true });
+      ws.addEventListener("error", reject, { once: true });
+    });
+    const received = [];
+    ws.addEventListener("message", (ev) => {
+      const m = JSON.parse(String(ev.data));
+      if (m.type === "cmmns-relay-command") {
+        received.push(m);
+        ws.send(JSON.stringify({
+          type: "cmmns-relay-result",
+          id: m.id,
+          ok: true,
+          verdict: "ALLOW",
+          action: m.action,
+          detail: { started: true, mode: "server", channels_selected: 12 },
+        }));
+      }
+    });
+
+    const server = createDiscordCmmnsMcpServer({ relayUrl: addr.url, archiveRoot: tmp });
+    // Refuse non-loopback relay override fail-closed
+    const badRelay = await server.callTool("discord_archive_member_server_via_account", {
+      guild_id: "999111222333444555",
+      relay_url: "http://evil.example:19989",
+    });
+    assert.equal(badRelay.ok, false);
+    assert.equal(badRelay.reason, "non_loopback_relay_refused");
+
+    // Trigger bulk archive in a member server via /cmmns-archive Personal App interaction
+    const reply = await dispatchDiscordInteraction({
+      type: 2,
+      guild_id: "999111222333444555",
+      channel_id: "888777666555444333",
+      user: { id: "member-1" },
+      data: { name: "cmmns-archive", type: 1, options: [{ name: "scope", value: "server" }] },
+    }, server);
+    assert.equal(reply.type, 4);
+    assert.equal(reply.data.flags, 64);
+    assert.match(reply.data.content, /Dispatched server bulk archive for server 999111222333444555/);
+    assert.equal(received.length, 1);
+    assert.equal(received[0].action, "discord_archive_server");
+    assert.equal(received[0].params.guild_id, "999111222333444555");
+
+    // 2. Official Discord Account Data Package importer (JSON + CSV channels)
+    const pkgDir = path.join(tmp, "package");
+    const outDir = path.join(tmp, "sealed-study");
+    mkdirSync(path.join(pkgDir, "servers"), { recursive: true });
+    mkdirSync(path.join(pkgDir, "messages", "c100"), { recursive: true });
+    mkdirSync(path.join(pkgDir, "messages", "c200"), { recursive: true });
+    writeFileSync(path.join(pkgDir, "servers", "index.json"), JSON.stringify({ "555": "Graphics Research" }));
+    writeFileSync(path.join(pkgDir, "messages", "index.json"), JSON.stringify({ "100": "lighting", "200": "shaders" }));
+    writeFileSync(path.join(pkgDir, "messages", "c100", "channel.json"), JSON.stringify({ id: "100", name: "lighting", guild: { id: "555", name: "Graphics Research" } }));
+    writeFileSync(path.join(pkgDir, "messages", "c100", "messages.json"), JSON.stringify([
+      { ID: "1", Timestamp: "2026-12-01 10:00:00", Contents: "Claim: 3.66x MAE reduction on arXiv:2612.01234", Attachments: "https://cdn.discordapp.com/attachments/100/1/render.png" },
+    ]));
+    writeFileSync(path.join(pkgDir, "messages", "c200", "channel.json"), JSON.stringify({ id: "200", name: "shaders", guild: { id: "555", name: "Graphics Research" } }));
+    writeFileSync(path.join(pkgDir, "messages", "c200", "messages.csv"), "ID,Timestamp,Contents,Attachments\n2,2026-12-02 12:00:00,\"Result: 25.44x speedup in BuildLang\",https://cdn.discordapp.com/attachments/200/2/kernel.glb\n");
+
+    const imp = await server.callTool("discord_import_data_package", {
+      package_dir: pkgDir,
+      out_dir: outDir,
+      server_query: "graphics",
+      intakeIso: "2026-12-06T00:55:00Z",
+    });
+    assert.equal(imp.ok, true);
+    assert.equal(imp.result.channels_count, 2);
+    assert.equal(imp.result.total_messages, 2);
+    assert.equal(imp.result.attachments_count, 2);
+    assert.equal(verifyBundleSeals(outDir).ok, true);
+    assert.equal(verifyDiscordReceipt(imp.receipt).ok, true);
+  } finally {
+    if (ws) try { ws.close(); } catch { /* ignore */ }
+    await relay.stop();
+    rmSync(tmp, { recursive: true, force: true });
   }
 });

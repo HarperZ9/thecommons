@@ -82,10 +82,11 @@ export const SLASH_COMMANDS = Object.freeze([
   {
     name: "cmmns-archive",
     type: 1,
-    description: "Archive an allowlisted Discord server's channels, threads, and attachments into Study",
+    description: "Bulk archive this channel or entire server via your opted-in local account relay or guild bot",
     integration_types: PERSONAL_INTEGRATION_TYPES,
-    contexts: [0],
+    contexts: PERSONAL_CONTEXTS,
     options: [
+      { name: "scope", description: "channel, server, or scan (default: server)", type: 3, required: false },
       { name: "max_pages", description: "Pages per channel (1..20)", type: 4, required: false },
     ],
   },
@@ -222,6 +223,36 @@ export const MCP_TOOLS = Object.freeze([
       required: ["archive_dir"],
     },
   },
+  {
+    name: "discord_archive_member_server_via_account",
+    description: "Trigger bulk channel or entire-server archival in ANY server you are a member of via your opted-in local Chrome Discord session relay (127.0.0.1, zero server admin needed, zero user token extraction)",
+    inputSchema: {
+      type: "object",
+      properties: {
+        guild_id: { type: "string", description: "Discord server (guild) snowflake ID you are a member of" },
+        channel_id: { type: "string", description: "Optional channel snowflake ID (required for channel mode)" },
+        mode: { type: "string", enum: ["server", "channel", "scan"], description: "Archive entire server, active channel, or scan server channels (default: server)" },
+        channel_ids: { type: "array", items: { type: "string" }, description: "Optional subset of channel IDs to archive" },
+        max_messages: { type: "integer", description: "Optional max messages per channel (0 = all)" },
+        relay_url: { type: "string", description: "Loopback relay base URL (default: http://127.0.0.1:19989)" },
+      },
+      required: ["guild_id"],
+    },
+  },
+  {
+    name: "discord_import_data_package",
+    description: "Import and seal an official Discord Account Data Package folder (User Settings -> Data & Privacy -> Request all of my Data) across all servers and DMs into the CMMNS Study pipeline",
+    inputSchema: {
+      type: "object",
+      properties: {
+        package_dir: { type: "string", description: "Path to the extracted Discord Data Package folder" },
+        out_dir: { type: "string", description: "Output directory for the sealed Study archive" },
+        server_query: { type: "string", description: "Optional case-insensitive filter matching server or channel name" },
+        title: { type: "string", description: "Optional Study bundle title" },
+      },
+      required: ["package_dir", "out_dir"],
+    },
+  },
 ]);
 
 export function defaultConfigPath() {
@@ -258,6 +289,7 @@ export function loadDiscordConfig(configPath = process.env.CMMNS_DISCORD_CONFIG 
       fileCfg.archive_root ||
       path.join(os.homedir(), "Downloads", "CMMNS", "study", "discord")
     ),
+    relayUrl: String(process.env.CMMNS_RELAY_URL || fileCfg.relay_url || "http://127.0.0.1:19989"),
   };
 }
 
@@ -675,6 +707,142 @@ function listLocalDiscordArchives(archiveRoot) {
   return dirs.slice(0, 100);
 }
 
+function parseCsvRows(text) {
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let inQuotes = false;
+  const s = String(text || "");
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inQuotes) {
+      if (ch === '"' && s[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') inQuotes = false;
+      else cell += ch;
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(cell); cell = "";
+    } else if (ch === "\n") {
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else if (ch !== "\r") {
+      cell += ch;
+    }
+  }
+  if (cell.length || row.length) { row.push(cell); rows.push(row); }
+  if (rows.length < 2) return [];
+  const header = rows[0].map((h) => h.trim().toLowerCase());
+  return rows.slice(1).filter((r) => r.some((v) => v.trim())).map((r) => {
+    const obj = {};
+    for (let i = 0; i < header.length; i++) obj[header[i]] = r[i] ?? "";
+    return {
+      id: obj.id || "",
+      timestamp: obj.timestamp || "",
+      content: obj.contents || obj.content || "",
+      attachments: obj.attachments ? String(obj.attachments).split(/\s+/).filter((u) => /^https?:/i.test(u)).map((url) => ({ url, filename: path.basename(url.split("?")[0]) })) : [],
+    };
+  });
+}
+
+export function importDiscordDataPackage(opts = {}) {
+  const packageDir = String(opts.package_dir || "").trim();
+  const outDir = String(opts.out_dir || "").trim();
+  if (!packageDir || !existsSync(packageDir)) throw new Error("missing_package_dir");
+  if (!outDir) throw new Error("missing_out_dir");
+
+  const query = String(opts.server_query || "").trim().toLowerCase();
+  const messagesRoot = existsSync(path.join(packageDir, "messages")) ? path.join(packageDir, "messages") : packageDir;
+  const serversIdxPath = path.join(packageDir, "servers", "index.json");
+  const msgsIdxPath = path.join(messagesRoot, "index.json");
+  let serversIndex = {};
+  let messagesIndex = {};
+  try { if (existsSync(serversIdxPath)) serversIndex = JSON.parse(readFileSync(serversIdxPath, "utf8")); } catch { /* ignore */ }
+  try { if (existsSync(msgsIdxPath)) messagesIndex = JSON.parse(readFileSync(msgsIdxPath, "utf8")); } catch { /* ignore */ }
+
+  mkdirSync(path.join(outDir, "channels"), { recursive: true });
+  const digestLines = [`# Discord Official Account Data Package Archive`, ""];
+  const attachments = [];
+  const importedChannels = [];
+  let totalMessages = 0;
+
+  for (const entry of readdirSync(messagesRoot)) {
+    const chDir = path.join(messagesRoot, entry);
+    if (!statSync(chDir).isDirectory()) continue;
+    const chMetaPath = path.join(chDir, "channel.json");
+    const jsonMsgsPath = path.join(chDir, "messages.json");
+    const csvMsgsPath = path.join(chDir, "messages.csv");
+    if (!existsSync(jsonMsgsPath) && !existsSync(csvMsgsPath)) continue;
+
+    let chMeta = {};
+    try { if (existsSync(chMetaPath)) chMeta = JSON.parse(readFileSync(chMetaPath, "utf8")); } catch { /* ignore */ }
+    const chId = String(chMeta.id || entry.replace(/^c/, ""));
+    const guildId = String((chMeta.guild && chMeta.guild.id) || "dm");
+    const guildName = String((chMeta.guild && chMeta.guild.name) || serversIndex[guildId] || (guildId === "dm" ? "Direct Messages" : guildId));
+    const chName = String(chMeta.name || messagesIndex[chId] || chId);
+    if (query && !`${guildName} ${chName} ${chId} ${guildId}`.toLowerCase().includes(query)) continue;
+
+    let msgs = [];
+    if (existsSync(jsonMsgsPath)) {
+      try {
+        const raw = JSON.parse(readFileSync(jsonMsgsPath, "utf8"));
+        msgs = (Array.isArray(raw) ? raw : []).map((m) => ({
+          id: String(m.ID || m.id || ""),
+          timestamp: String(m.Timestamp || m.timestamp || ""),
+          content: String(m.Contents || m.content || ""),
+          attachments: typeof m.Attachments === "string"
+            ? m.Attachments.split(/\s+/).filter((u) => /^https?:/i.test(u)).map((url) => ({ url, filename: path.basename(url.split("?")[0]) }))
+            : Array.isArray(m.attachments) ? m.attachments : [],
+        }));
+      } catch { msgs = []; }
+    } else if (existsSync(csvMsgsPath)) {
+      msgs = parseCsvRows(readFileSync(csvMsgsPath, "utf8"));
+    }
+
+    totalMessages += msgs.length;
+    importedChannels.push({ guild_id: guildId, guild_name: guildName, channel_id: chId, channel_name: chName, message_count: msgs.length });
+    writeFileSync(path.join(outDir, "channels", `${safeFilePart(chId, "ch")}.json`), `${JSON.stringify({ guild_id: guildId, guild_name: guildName, channel_id: chId, channel_name: chName, messages: msgs }, null, 2)}\n`, "utf8");
+    digestLines.push(`## ${guildName}: #${chName} (${chId})`);
+    for (const m of msgs) {
+      if (m.content) digestLines.push(`- ${m.content}`);
+      for (const a of m.attachments || []) {
+        if (a && a.url) attachments.push({ guild_id: guildId, channel_id: chId, message_id: m.id, url: a.url, filename: a.filename || "" });
+      }
+    }
+    digestLines.push("");
+  }
+
+  writeFileSync(path.join(outDir, "package_manifest.json"), `${JSON.stringify({ channels_count: importedChannels.length, total_messages: totalMessages, attachments_count: attachments.length, channels: importedChannels }, null, 2)}\n`, "utf8");
+  writeFileSync(path.join(outDir, "attachments_manifest.json"), `${JSON.stringify({ count: attachments.length, attachments }, null, 2)}\n`, "utf8");
+  writeFileSync(path.join(outDir, "archive_digest.md"), `${digestLines.join("\n")}\n`, "utf8");
+
+  const bundleRes = processBundle(outDir, {
+    title: opts.title || "Discord Account Data Package Study",
+    sourceUrl: "https://discord.com/channels/@me",
+    license: "public-research",
+    intakeIso: opts.intakeIso || new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+  });
+  return {
+    ok: bundleRes.ok,
+    verdict: bundleRes.verdict,
+    reason: bundleRes.reason,
+    channels_count: importedChannels.length,
+    total_messages: totalMessages,
+    attachments_count: attachments.length,
+    study: bundleRes.study,
+    mcp_dispatch: bundleRes.mcpDispatch,
+  };
+}
+
+function isStrictLoopbackHttp(raw) {
+  try {
+    const u = new URL(String(raw || ""));
+    const port = Number(u.port);
+    return u.protocol === "http:" && u.hostname === "127.0.0.1" && !u.username && !u.password && Number.isInteger(port) && port >= 1 && port <= 65535;
+  } catch {
+    return false;
+  }
+}
+
 export function createDiscordCmmnsMcpServer(options = {}) {
   const cfgPath = options.configPath || process.env.CMMNS_DISCORD_CONFIG || defaultConfigPath();
   const explicitAllowlist = Array.isArray(options.guildAllowlist) ? options.guildAllowlist.map(String) : null;
@@ -688,6 +856,7 @@ export function createDiscordCmmnsMcpServer(options = {}) {
     if (options.publicKey) cfg.publicKey = String(options.publicKey);
     if (explicitAllowlist !== null) cfg.guildAllowlist = explicitAllowlist;
     if (options.archiveRoot) cfg.archiveRoot = String(options.archiveRoot);
+    if (options.relayUrl) cfg.relayUrl = String(options.relayUrl);
     return cfg;
   }
 
@@ -776,6 +945,77 @@ export function createDiscordCmmnsMcpServer(options = {}) {
         timestamp_ms: ts,
       });
       return { ok: true, verdict: "ALLOW", result: { archive_dir: archiveDir, study: bundleRes.study, mcp_dispatch: bundleRes.mcpDispatch }, receipt };
+    }
+
+    if (name === "discord_archive_member_server_via_account") {
+      if (!guildId) return refuse("missing_guild_id", "guild_id is required");
+      const mode = ["server", "channel", "scan"].includes(String(args.mode || "server")) ? String(args.mode || "server") : "server";
+      const action = mode === "channel" ? "discord_archive_channel" : mode === "scan" ? "discord_scan_server" : "discord_archive_server";
+      const relayBase = String(args.relay_url || liveConfig().relayUrl || "http://127.0.0.1:19989").replace(/\/+$/, "");
+      if (!isStrictLoopbackHttp(relayBase)) return refuse("non_loopback_relay_refused", "Relay URL must strictly use http://127.0.0.1:<port>");
+      const fetchImpl = options.fetchImpl || globalThis.fetch;
+      const targetUrl = `https://discord.com/channels/${encodeURIComponent(guildId)}${channelId ? `/${encodeURIComponent(channelId)}` : ""}`;
+      let relayRes;
+      try {
+        const r = await fetchImpl(`${relayBase}/command`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action,
+            targetUrl,
+            approved: true,
+            params: {
+              guild_id: guildId,
+              channel_id: channelId,
+              channel_ids: Array.isArray(args.channel_ids) ? args.channel_ids : null,
+              max_messages: Number(args.max_messages) || 0,
+              scroll_history: args.scroll_history !== false,
+            },
+          }),
+        });
+        relayRes = await r.json();
+        if (!r.ok || !relayRes.ok) {
+          return refuse(
+            relayRes.reason || `relay_http_${r.status}`,
+            relayRes.detail || "Enable Local MCP Relay (127.0.0.1:19989) in the CMMNS Discord extension drawer and run `npm run discord:serve`."
+          );
+        }
+      } catch (err) {
+        return refuse("relay_unreachable", `Could not reach local loopback relay at ${relayBase} (${err && err.message || err}). Run 'node mcp/discord-personal-app.mjs serve --relay' and click 'MCP Relay: On' in Chrome Discord.`);
+      }
+      const receipt = buildDiscordReceipt({
+        verdict: "ALLOW",
+        reason: "member_server_archive_dispatched_via_account_relay",
+        surface: "mcp",
+        operation: name,
+        guild_id: guildId,
+        channel_id: channelId,
+        input: { guild_id: guildId, channel_id: channelId, mode },
+        output: { action, relay_result: relayRes.result || relayRes },
+        timestamp_ms: ts,
+      });
+      return { ok: true, verdict: "ALLOW", result: { mode, action, target_url: targetUrl, relay: relayRes }, receipt };
+    }
+
+    if (name === "discord_import_data_package") {
+      if (!args.package_dir || !existsSync(String(args.package_dir))) {
+        return refuse("missing_package_dir", "package_dir must point to an extracted Discord Account Data Package directory");
+      }
+      if (!args.out_dir) return refuse("missing_out_dir", "out_dir is required");
+      const imp = importDiscordDataPackage(args);
+      if (!imp.ok) return refuse(imp.reason || "import_refused", "Discord Data Package blocked by public-research policy");
+      const receipt = buildDiscordReceipt({
+        verdict: "ALLOW",
+        reason: "discord_data_package_imported_and_sealed",
+        surface: "mcp",
+        operation: name,
+        guild_id: "account-package",
+        channel_id: "",
+        input: { package_dir: args.package_dir, server_query: args.server_query || "" },
+        output: { channels_count: imp.channels_count, total_messages: imp.total_messages, study_receipt_sha256: imp.study.receipt_sha256 },
+        timestamp_ms: ts,
+      });
+      return { ok: true, verdict: "ALLOW", result: imp, receipt };
     }
 
     if (name === "discord_list_bot_guilds") {
@@ -964,6 +1204,27 @@ export function createDiscordCmmnsMcpServer(options = {}) {
         guild_id: guildId || "dm", channel_id: channelId, input: { message_id: interaction.target_message.id }, output: { claims: res.claims.length, citations: res.citations.length }, timestamp_ms: ts,
       });
       return { ok: true, verdict: "ALLOW", result: { claims: res.claims, citations: res.citations, equations: res.equations, bounds: res.bounds }, receipt };
+    }
+
+    if (cmd === "cmmns-archive") {
+      const scope = ["channel", "server", "scan"].includes(String(interaction.scope || "server")) ? String(interaction.scope || "server") : "server";
+      const inAllowlist = checkGuild(guildId).ok && validateBotToken(liveConfig().token).ok;
+      if (!isPersonalUserInstall && inAllowlist && scope === "server") {
+        const outDir = path.join(liveConfig().archiveRoot, `guild-${guildId}-${Date.now()}`);
+        return callTool("discord_archive_authorized_guild", {
+          guild_id: guildId,
+          out_dir: outDir,
+          max_pages_per_channel: interaction.max_pages || 3,
+          download_attachments: true,
+          timestamp_ms: ts,
+        });
+      }
+      return callTool("discord_archive_member_server_via_account", {
+        guild_id: guildId,
+        channel_id: channelId,
+        mode: scope,
+        timestamp_ms: ts,
+      });
     }
 
     if (cmd === "cmmns-study") {

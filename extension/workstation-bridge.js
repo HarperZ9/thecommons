@@ -15,6 +15,9 @@ export const ALLOWED_ACTIONS = Object.freeze([
   "scroll",
   "click",
   "navigate",
+  "discord_scan_server",
+  "discord_archive_channel",
+  "discord_archive_server",
 ]);
 
 const ALLOWED_ACTION_SET = new Set(ALLOWED_ACTIONS);

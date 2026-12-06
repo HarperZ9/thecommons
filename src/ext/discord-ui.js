@@ -91,6 +91,7 @@ button.icon-btn:hover { color: #f2ece0; border-color: #f2ece0; }
   let discoveredChannels = [];
   let selectedChannelIds = new Set();
   let visibleMediaCache = [];
+  let relayState = { enabled: false, connected: false, killed: false };
   const cats = { image: true, video: true, audio: true, document: true, model3d: true, dataset: true, text: true };
   let stats = {
     server: "",
@@ -854,6 +855,23 @@ button.icon-btn:hover { color: #f2ece0; border-color: #f2ece0; }
     raiseHost();
   }
 
+  function syncRelayStatus() {
+    if (!(globalThis.chrome && chrome.runtime && chrome.runtime.sendMessage)) return;
+    chrome.runtime.sendMessage({ type: "pb-workstation-relay-status" }).then((st) => {
+      if (st && typeof st === "object") { relayState = st; if (open) render(); }
+    }).catch(() => {});
+  }
+
+  async function toggleRelay() {
+    if (!(globalThis.chrome && chrome.runtime && chrome.runtime.sendMessage)) return;
+    const enable = !relayState.enabled;
+    const st = await chrome.runtime.sendMessage({ type: "pb-workstation-relay-toggle", enable, userApproved: true }).catch(() => null);
+    if (st && typeof st === "object") relayState = { ...relayState, ...st, connected: enable ? !!st.enabled : false };
+    PBQuickToast.show(enable ? "Local MCP Relay enabled (127.0.0.1:19989). Member servers can now archive via your account session." : "Local MCP Relay disconnected.", { tone: "ok", stay: 7000 });
+    render();
+    setTimeout(syncRelayStatus, 800);
+  }
+
   function render() {
     mountHost();
     raiseHost();
@@ -887,7 +905,11 @@ button.icon-btn:hover { color: #f2ece0; border-color: #f2ece0; }
       el("div", "sub", ch.channelId ? `${ch.serverName} (#${ch.channelName})` : ch.serverName)
     );
     const hRight = el("div", "head-acts");
-    hRight.append(makeBtn("Minimize", "icon-btn", () => setOpen(false)));
+    const relayLbl = relayState.connected ? "MCP Relay: On" : relayState.enabled ? "MCP Relay: Waiting" : "MCP Relay: Off";
+    hRight.append(
+      makeBtn(relayLbl, "icon-btn", () => { toggleRelay().catch(() => {}); }),
+      makeBtn("Minimize", "icon-btn", () => setOpen(false))
+    );
     head.append(hLeft, hRight);
 
     const tabs = el("div", "tabs");
@@ -919,9 +941,42 @@ button.icon-btn:hover { color: #f2ece0; border-color: #f2ece0; }
         sendResponse({ ok: true, open, running, stats, channel: PBQuickSites.discordChannelInfo(), channels: scanChannelsNow().length });
         return false;
       }
+      if (msg.type === "pb-discord-relay-run") {
+        (async () => {
+          if (Number(msg.maxMessages) > 0) maxMessages = Number(msg.maxMessages);
+          if (msg.action === "discord_scan_server") {
+            setOpen(true, "server");
+            const chans = await deepScanSidebar();
+            sendResponse({ ok: true, server: PBQuickSites.discordServerInfo(), channels: chans });
+            return;
+          }
+          if (msg.action === "discord_archive_channel") {
+            setOpen(true, "channel");
+            if (msg.guildId && msg.channelId) await navigateToChannel({ guildId: msg.guildId, channelId: msg.channelId });
+            downloadAllChannel(msg.scrollHistory !== false).catch(() => {});
+            sendResponse({ ok: true, started: true, mode: "channel", channel: PBQuickSites.discordChannelInfo() });
+            return;
+          }
+          if (msg.action === "discord_archive_server") {
+            setOpen(true, "server");
+            const chans = await deepScanSidebar();
+            if (Array.isArray(msg.channelIds) && msg.channelIds.length) {
+              selectedChannelIds = new Set(msg.channelIds.map(String));
+            } else {
+              selectedChannelIds = new Set(chans.map((c) => c.channelId));
+            }
+            downloadSelectedServerChannels().catch(() => {});
+            sendResponse({ ok: true, started: true, mode: "server", server: PBQuickSites.discordServerInfo(), channels_selected: selectedChannelIds.size });
+            return;
+          }
+          sendResponse({ ok: false, error: "unknown_discord_relay_action" });
+        })().catch((e) => sendResponse({ ok: false, error: String(e && e.message || e) }));
+        return true;
+      }
       return false;
     });
   }
+  syncRelayStatus();
 
   let lastHref = location.href;
   setInterval(() => {

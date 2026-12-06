@@ -23,7 +23,7 @@ test("X xCollectionRoute recognizes both Likes and Bookmarks while likesRoute st
   assert.equal(xCollectionRoute("https://x.com/home"), null);
 });
 
-test("Discord is wired into manifest, platforms, download-route, and discord-ui", () => {
+test("Discord is wired into manifest, platforms, settings, download-route, popup, save workbench, and fresh hot-reload order", () => {
   const manifest = JSON.parse(readFileSync(join(root, "src/ext/manifest.json"), "utf8"));
   assert.ok(manifest.host_permissions.includes("https://discord.com/*"));
   const mainCs = manifest.content_scripts.find((c) => c.js.includes("discord-ui.js"));
@@ -31,6 +31,30 @@ test("Discord is wired into manifest, platforms, download-route, and discord-ui"
   assert.equal(classifySite("https://cdn.discordapp.com/attachments/123/456/scene.glb"), "discord");
   assert.equal(classifyMediaKind({ url: "https://cdn.discordapp.com/attachments/123/456/scene.glb" }), "model3d");
   assert.equal(subfolderForKind("model3d"), "models");
+
+  // Verify settings SITES includes discord and hot-reload script list includes discord-ui + correct library order.
+  const settingsSrc = readFileSync(join(root, "src/core/settings.js"), "utf8");
+  assert.match(settingsSrc, /\["discord",\s*"Discord"\]/);
+  const qbg = readFileSync(join(root, "src/ext/quick-save-bg.js"), "utf8");
+  assert.ok(qbg.includes('"discord-ui.js"'), "quick-save-bg hot-reload includes discord-ui.js");
+  assert.ok(qbg.indexOf('"library.js"') < qbg.indexOf('"library-ui.js"'), "library.js comes before library-ui.js in hot-reload");
+  assert.ok(qbg.includes('"pb-discord-open"'), "popup can wake and open Discord archiver drawer");
+
+  // Verify popup Download All Hub and save.html sticky Download All workbench exist.
+  const popupHtml = readFileSync(join(root, "src/ext/popup.html"), "utf8");
+  for (const id of ["download-hub", "discord-open-channel", "discord-open-server", "media-save", "page-save-study"]) {
+    assert.ok(popupHtml.includes(`id="${id}"`), `popup.html missing #${id}`);
+  }
+  const saveHtml = readFileSync(join(root, "src/ext/save.html"), "utf8");
+  for (const id of ["download-all-top", "rescan-scroll", "export-manifest", "min-size", "search-filter", "route-study", "skip-dups"]) {
+    assert.ok(saveHtml.includes(`id="${id}"`), `save.html missing #${id}`);
+  }
+
+  // Verify badges.css does not crush select/label controls with 5em width.
+  const badgesCss = readFileSync(join(root, "src/ext/badges.css"), "utf8");
+  assert.match(badgesCss, /input\.pb-lib-cap\s*\{\s*width:\s*5em;/);
+  assert.match(badgesCss, /\.pb-lib-select\s*\{/);
+  assert.match(badgesCss, /\.pb-lib-check\s*\{/);
 });
 
 test("arbitrary-site filter drops tiny UI GIFs/trackers, upgrades duplicates to max-res, and categorizes all modalities", () => {

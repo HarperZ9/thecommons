@@ -7,15 +7,16 @@
 (() => {
   "use strict";
   if (!globalThis.PBLikes) return;
+  for (const old of document.querySelectorAll(".pb-likes")) old.remove();
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const PACE_KEY = "pb.likes.pace";
-  let bar = null, pace = "careful", scrolling = false, mode = "browser", includeDuplicates = false, crawlStrategy = "hybrid";
+  let bar = null, pace = "careful", scrolling = false, mode = "browser", includeDuplicates = false, crawlStrategy = "hybrid", collapsed = false;
   try { chrome.storage.local.get(PACE_KEY).then((g) => { if (g[PACE_KEY] && PBLikesScroll && PBLikesScroll.PACES[g[PACE_KEY]]) pace = g[PACE_KEY]; }).catch(() => {}); } catch { /* storage unavailable */ }
   const on = () => !globalThis.PBSettings || PBSettings.get().mediaButtons !== false;
   const FETCH = "cmmns likes fetch --watch";
 
-  function button(label, title, fn) {
-    const b = el("button", "pb-lib-btn", label);
+  function button(label, title, fn, primary = false) {
+    const b = el("button", "pb-lib-btn" + (primary ? " pb-lib-primary" : ""), label);
     b.type = "button"; b.title = title;
     b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); Promise.resolve(fn(b)).catch((x) => PBQuickToast.show(`Save all: ${x.message}`, { tone: "no", stay: 8000 })); });
     return b;
@@ -77,23 +78,23 @@
       bar.append(button("Stop", "Stops, writes the manifest, and keeps the record so the next run skips what is done", () => PBLikes.stop()));
     } else {
       const noun = s.kind === "bookmarks" ? "bookmarks" : "likes";
-      const sel = el("select", "pb-lib-cap");
+      const sel = el("select", "pb-lib-select");
       sel.title = "Fetch with the command line (fastest: it reads the manifest this page writes and saves the files itself), or save each file from this page";
       for (const [v, t] of [["browser", "Save in the browser"], ["manifest", "Command line fetch"]]) { const o = el("option", null, t); o.value = v; sel.append(o); }
       sel.value = mode; sel.addEventListener("change", () => { mode = sel.value; });
-      const strat = el("select", "pb-lib-cap");
+      const strat = el("select", "pb-lib-select");
       strat.title = "Hybrid runs webpage auto-scroll together with GraphQL pagination so X pagination never blocks scrolling";
       for (const [v, t] of [["hybrid", "Scroll + Paginate"], ["scroll", "Webpage scroll only"], ["api", "API cursor only"]]) { const o = el("option", null, t); o.value = v; strat.append(o); }
       strat.value = crawlStrategy; strat.addEventListener("change", () => { crawlStrategy = strat.value; });
-      const dupLabel = el("label", "pb-lib-cap");
+      const dupLabel = el("label", "pb-lib-check");
       dupLabel.title = "Checked by default: posts and media already saved are skipped. Uncheck to re-save duplicates.";
       const dupBox = el("input"); dupBox.type = "checkbox"; dupBox.checked = !includeDuplicates;
       dupBox.addEventListener("change", () => { includeDuplicates = !dupBox.checked; });
-      dupLabel.append(dupBox, " Skip duplicates");
-      bar.append(sel, strat, dupLabel, button(s.status === "resumable" ? `Resume saving ${noun}` : `Save all ${noun}`, `Collects every post in ${noun}; duplicates are skipped unless unchecked`, () => begin(s.status === "resumable")));
+      dupLabel.append(dupBox, "Skip duplicates");
+      bar.append(sel, strat, dupLabel, button(s.status === "resumable" ? `Resume saving ${noun}` : `Save all ${noun}`, `Collects every post in ${noun}; duplicates are skipped unless unchecked`, () => begin(s.status === "resumable"), true));
     }
     if (globalThis.PBLikesScroll && !scrolling) {
-      const p = el("select", "pb-lib-cap");
+      const p = el("select", "pb-lib-select");
       p.title = PBLikesScroll.PACE_NOTE;
       for (const k of Object.keys(PBLikesScroll.PACES)) { const o = el("option", null, k[0].toUpperCase() + k.slice(1)); o.value = k; p.append(o); }
       p.value = pace; p.addEventListener("change", () => { pace = p.value; try { chrome.storage.local.set({ [PACE_KEY]: pace }); } catch { /* kept for this page */ } });
@@ -102,16 +103,32 @@
     bar.append(button("Copy fetch command", "Copies the command that fetches every listed file straight from X's media hosts into Downloads/CMMNS/x/ (needs CMMNS' command line)", async () => {
       await navigator.clipboard.writeText(FETCH);
       PBQuickToast.show(`Copied: ${FETCH}`, { tone: "ok", stay: 9000 });
-    }), ...importButton());
+    }), ...importButton(), button("Hide", "Collapse bar into a compact button", () => { collapsed = true; render(); }));
   }
 
   function render() {
     const here = on() && PBLikes.route(), s = PBLikes.status();
     if (!here && !(s.status === "running" || s.status === "paused")) { if (bar) { bar.remove(); bar = null; } return; }
     if (!bar) { bar = el("div", "pb-lib pb-likes"); bar.setAttribute("role", "status"); document.documentElement.append(bar); }
+    if (collapsed && s.status !== "running" && s.status !== "paused") {
+      bar.replaceChildren(button(`Download all ${s.kind === "bookmarks" ? "bookmarks" : "likes"}`, "Expand the CMMNS Download All controls", () => { collapsed = false; render(); }, true));
+      return;
+    }
     bar.replaceChildren(el("span", "pb-lib-count", counts(s)));
     if (s.why && s.status !== "running") bar.append(el("span", "pb-lib-up", `Stopped: ${s.why}.`));
     controls(s);
+  }
+
+  if (globalThis.chrome && chrome.runtime && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (msg && msg.type === "pb-likes-focus") {
+        collapsed = false;
+        render();
+        sendResponse({ ok: true, active: !!PBLikes.route() });
+        return false;
+      }
+      return false;
+    });
   }
 
   // X changes address without loading a page: leaving the likes list stops the run.

@@ -137,7 +137,7 @@
     if (msg.querySelector(":scope .dc-dl")) return;
     const media = PBQuickSites.discordMessageMedia ? PBQuickSites.discordMessageMedia(msg).items : [];
     const body = msg.querySelector('[id^="message-content-"], [class*="messageContent_"]');
-    const acc = msg.querySelector('[id^="message-accessories-"]');
+    const acc = msg.querySelector('[id^="message-accessories-"], [class*="mediaAttachmentsContainer_"]');
     const box = (media.length && acc) || body || msg;
     if (!media.length && !(body && body.innerText && body.innerText.trim().length > 12)) return;
     corner(box, msg, media.length ? "" : " dc-bottom");
@@ -149,7 +149,7 @@
     if (!on()) { for (const b of document.querySelectorAll(".dc-dl")) (b.closest(".dc-dl-cell") || b).remove(); return; }
     try {
       if (PBQuickSites.isX) for (const a of document.querySelectorAll("article")) decorateX(a);
-      else if (PBQuickSites.isDiscord) for (const m of document.querySelectorAll('li[id^="chat-messages-"], [data-list-item-id^="chat-messages___"]')) decorateDiscord(m);
+      else if (PBQuickSites.isDiscord) for (const m of document.querySelectorAll(PBQuickSites.DISCORD_MSG_SEL || 'li[id^="chat-messages-"], [data-list-item-id^="chat-messages___"]')) decorateDiscord(m);
       else for (const p of document.querySelectorAll("shreddit-post")) decorateReddit(p);
     } catch (e) { console.warn("[cmmns] could not place a download button", e); }
   }

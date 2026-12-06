@@ -27,6 +27,14 @@
 .field input[type=checkbox] { width: auto; margin: 0; }
 .field input[type=text], .field textarea, .field select, .toolbar input, .toolbar select { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius-control); padding: .35rem .5rem; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin: var(--s-3) 0; }
+.download-bar { position: sticky; top: 0; z-index: 10; background: var(--paper); border-top: 2px solid var(--ink); border-bottom: 1px solid var(--line-strong); padding: var(--s-2) 0; margin: var(--s-3) 0; }
+.top-actions { margin: 0 0 var(--s-2); }
+button.primary { background: var(--ink); color: var(--on-ink); border-color: var(--ink); font-weight: 700; }
+button.primary:hover:not(:disabled) { opacity: 0.92; }
+.progress-wrap { margin: var(--s-2) 0; }
+.progress-track { height: 6px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.progress-fill { height: 100%; width: 0%; background: var(--ink); transition: width 0.2s linear; }
+.toolbar input[type=search] { min-width: 14rem; flex: 1; }
 .results li { margin: var(--s-2) 0; }
 dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-1) var(--s-3); margin: var(--s-3) 0; }
 dl.facts dt { font-weight: 650; color: var(--ink); }

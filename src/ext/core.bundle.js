@@ -17752,7 +17752,7 @@ const SETTINGS_KEY = "pb.settings";
 
 // Sites CMMNS has an adapter for. A site added later starts on unless the user switches it off.
 const SITES = [["x", "X"], ["youtube", "YouTube"], ["reddit", "Reddit"], ["facebook", "Facebook"], ["instagram", "Instagram"], ["bluesky", "Bluesky"], ["threads", "Threads"],
-  ["mastodon", "Mastodon"], ["tiktok", "TikTok"]];
+  ["mastodon", "Mastodon"], ["tiktok", "TikTok"], ["discord", "Discord"]];
 
 // Search engines where CMMNS can show site cards on result links. Each is off until the user turns
 // it on in the options page, which asks the browser for access to that engine's result pages.

@@ -1,6 +1,6 @@
 # The Commons (CMMNS)
 
-> Site-agnostic browser extension (Chrome, Edge, Brave, Firefox 128+) and offline Node 22+ archival CLI (`v3.14.0`) for reply provenance, Discord channel archival, X Likes and Bookmarks hybrid scrolling, universal webpage deep media crawling (`cmmns.page/1`), BuildLang N151 WASM deep study digestion, case dossiers, and Web and AI provenance verification (`cmmns provenance verify`).
+> Site-agnostic browser extension (Chrome, Edge, Brave, Firefox 128+) and offline Node 22+ archival CLI (`v3.14.1`) for reply provenance, Discord channel archival, X Likes and Bookmarks hybrid scrolling, universal webpage deep media crawling (`cmmns.page/1`), BuildLang N151 WASM deep study digestion, case dossiers, and Web and AI provenance verification (`cmmns provenance verify`).
 
 - License: `AGPL-3.0-only` (code), `CC-BY-4.0` (data tables, catalogue, schemas, docs; full mapping in `REUSE.toml`)
 - Homepage: https://harperz9.github.io/cmmns.html

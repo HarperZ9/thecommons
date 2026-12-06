@@ -52,6 +52,7 @@ globalThis.PBHoverBg = (() => {
     if (msg.action === "never" && host) return patch((s) => ({ hoverOffSites: [...s.hoverOffSites, host] }));
     if (msg.action === "off") return patch(() => ({ hoverDownload: false }));
     if (msg.action === "daylight") return globalThis.PBSaveToDaylight ? PBSaveToDaylight(tab, msg.src, null, frameId) : null;
+    if (msg.action === "download-all") return globalThis.PBSaveToDaylight ? PBSaveToDaylight(tab, null, null, 0) : null;
     return run(tab.id, frameId, { action: msg.action, at: msg.at, selection: msg.selection || null });
   }
 

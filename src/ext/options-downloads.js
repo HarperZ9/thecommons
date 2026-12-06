@@ -50,7 +50,7 @@
     switchRow("Save straight into Downloads", "Off by default. On, files go into Downloads itself, with no folder for CMMNS or for each site.", s.mediaToRoot, (on) => save({ mediaToRoot: on })),
     switchRow("Download control on pictures and videos", "On by default. Rest the pointer on a picture, GIF or video for a moment and a Download button shows in its corner, even where the site blocks right-click.", s.hoverDownload, (on) => save({ hoverDownload: on })),
     everywhere, el("p", { class: "hint" }, "Sites where the control never shows:"), offList,
-    switchRow("Download button on X and Reddit posts", "On by default. One click saves every picture and video in the post.", s.mediaButtons, (on) => save({ mediaButtons: on })),
+    switchRow("Download button on X, Reddit, and Discord posts", "On by default. One click saves every picture and video in the post, and enables the in-app Download All bars.", s.mediaButtons, (on) => save({ mediaButtons: on })),
     switchRow("Always ask where to save", "Off by default: files go straight to the folder above.", s.mediaAskWhere, (on) => save({ mediaAskWhere: on })),
     switchRow("Save the post's words beside each file", "On by default: a .md file with the same name holds the post's text, author, time, alt text and links.", s.mediaSidecar, (on) => save({ mediaSidecar: on })),
     switchRow("Write the description into the file", "On by default, for JPEG, PNG, WebP, GIF and MP4. The picture and sound are not changed.", s.mediaEmbed, (on) => save({ mediaEmbed: on })),

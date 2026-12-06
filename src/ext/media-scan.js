@@ -58,6 +58,20 @@ globalThis.PBMediaScan = globalThis.PBMediaScan || (() => {
     return { streams, files };
   }
 
+  function upgradeUrl(raw) {
+    if (!raw || !/^https?:/i.test(raw)) return raw;
+    try {
+      const u = new URL(raw, location.href);
+      if (u.hostname === "media.discordapp.net" && /^\/attachments\//.test(u.pathname)) {
+        u.hostname = "cdn.discordapp.com";
+        for (const p of ["width", "height", "quality", "format"]) u.searchParams.delete(p);
+      } else if (u.hostname === "pbs.twimg.com" && /^\/media\//.test(u.pathname)) {
+        u.searchParams.set("name", "orig");
+      }
+      return u.toString();
+    } catch { return raw; }
+  }
+
   function imageRow(img) {
     const pic = img.parentElement && img.parentElement.tagName === "PICTURE" ? img.parentElement : null;
     const srcsets = [
@@ -70,10 +84,10 @@ globalThis.PBMediaScan = globalThis.PBMediaScan || (() => {
       const cand = parseSrcsetMax(ss);
       if (cand.url && (cand.widthHint || 0) >= (best.widthHint || 0)) best = cand;
     }
-    const lazy = img.getAttribute("data-original") || img.getAttribute("data-full-src") || img.getAttribute("data-highres") || img.getAttribute("data-lazy-src") || img.getAttribute("data-src");
+    const lazy = img.getAttribute("data-original") || img.getAttribute("data-zoom-image") || img.getAttribute("data-large-file") || img.getAttribute("data-full-src") || img.getAttribute("data-full") || img.getAttribute("data-highres") || img.getAttribute("data-lazy-src") || img.getAttribute("data-src") || img.getAttribute("data-image");
     const linkWrap = img.closest("a[href]");
     const wrappedFull = linkWrap && /\.(png|jpe?g|webp|avif|gif|hdr|exr|svg)(?:$|[?#])/i.test(linkWrap.href) ? linkWrap.href : null;
-    const url = abs(wrappedFull || best.url || lazy || img.currentSrc || img.src);
+    const url = upgradeUrl(abs(wrappedFull || best.url || lazy || img.currentSrc || img.src));
     if (!okUrl(url) || url.startsWith("blob:")) return null;
     const w = best.widthHint || img.naturalWidth || img.width || null;
     const h = img.naturalHeight || img.height || null;
@@ -154,10 +168,16 @@ globalThis.PBMediaScan = globalThis.PBMediaScan || (() => {
       for (const el of root.querySelectorAll("video, audio")) add(mediaRow(el, net));
       for (const img of root.querySelectorAll("img")) add(imageRow(img));
       for (const a of root.querySelectorAll("a[href]")) {
-        const u = abs(a.getAttribute("href"));
+        const u = upgradeUrl(abs(a.getAttribute("href")));
         if (!u || !/^https?:/i.test(u) || !(a.hasAttribute("download") || DIRECT_MEDIA.test(u))) continue;
         const cat = classify(u);
         add({ kind: cat === "video" || cat === "audio" || cat === "gif" ? cat : cat === "image" ? "image" : "file", category: cat, url: u, width: null, height: null, alt: (a.textContent || "").trim().slice(0, 140) || null, protected: null, streams: [], source: "link-file" });
+      }
+      for (const obj of root.querySelectorAll("object[data], embed[src], link[rel='preload'][href]")) {
+        const u = upgradeUrl(abs(obj.getAttribute("data") || obj.getAttribute("src") || obj.getAttribute("href")));
+        if (!u || !/^https?:/i.test(u) || !DIRECT_MEDIA.test(u)) continue;
+        const cat = classify(u);
+        add({ kind: cat === "video" || cat === "audio" || cat === "gif" ? cat : cat === "image" ? "image" : "file", category: cat, url: u, width: null, height: null, alt: obj.getAttribute("title") || null, protected: null, streams: [], source: "embedded" });
       }
       let n = 0;
       for (const el of root.querySelectorAll("div, section, figure, article, main, a, span, li")) {
@@ -188,5 +208,37 @@ globalThis.PBMediaScan = globalThis.PBMediaScan || (() => {
     return { page: location.href, host: location.hostname.replace(/^www\./, ""), title: document.title, items: rows.slice(0, MAX), countsByCategory, noiseCount, streams: net.streams, at: new Date().toISOString() };
   }
 
-  return Object.freeze({ scan });
+  async function scrollAndScan(steps = 10) {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const startY = window.scrollY || 0;
+    const total = Math.max(2, Math.min(24, Number(steps) || 10));
+    const merged = new Map();
+    const ingest = (res) => {
+      for (const it of (res && res.items) || []) {
+        const key = it.url || (it.streams && it.streams[0] && it.streams[0].url) || it.poster;
+        if (!key) continue;
+        if (!merged.has(key) || ((it.width || 0) * (it.height || 0) > (merged.get(key).width || 0) * (merged.get(key).height || 0))) merged.set(key, it);
+      }
+    };
+    let latest = scan(null);
+    ingest(latest);
+    for (let i = 0; i < total; i++) {
+      const dy = Math.max(480, Math.round(window.innerHeight * 0.9));
+      const before = window.scrollY;
+      window.scrollBy(0, dy);
+      window.dispatchEvent(new Event("scroll"));
+      await sleep(420);
+      latest = scan(null);
+      ingest(latest);
+      if (Math.abs(window.scrollY - before) < 12 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 24) break;
+    }
+    window.scrollTo(0, startY);
+    const items = [...merged.values()].slice(0, MAX);
+    const countsByCategory = {};
+    for (const r of items) if (!r.noise) countsByCategory[r.category] = (countsByCategory[r.category] || 0) + 1;
+    const noiseCount = items.filter((r) => r.noise).length;
+    return { ...latest, items, countsByCategory, noiseCount, scrolledSteps: total };
+  }
+
+  return Object.freeze({ scan, scrollAndScan });
 })();

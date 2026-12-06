@@ -6,14 +6,15 @@
 (() => {
   "use strict";
   if (!globalThis.PBLibrary) return;
+  for (const old of document.querySelectorAll(".pb-lib:not(.pb-likes):not(.pb-discord)")) old.remove();
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const CAP_KEY = "pb.library.cap";
   let bar = null, here = location.href, auto = false, cap = PB.LIBRARY_CAP;
   try { chrome.storage.local.get(CAP_KEY).then((g) => { if (g[CAP_KEY] !== undefined && Number(g[CAP_KEY]) >= 0) cap = Number(g[CAP_KEY]); }).catch(() => {}); } catch { /* storage unavailable */ }
   const on = () => !globalThis.PBSettings || PBSettings.get().mediaButtons !== false;
 
-  function button(label, title, fn) {
-    const b = el("button", "pb-lib-btn", label);
+  function button(label, title, fn, primary = false) {
+    const b = el("button", "pb-lib-btn" + (primary ? " pb-lib-primary" : ""), label);
     b.type = "button"; b.title = title;
     b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); fn(b); });
     return b;
@@ -62,7 +63,18 @@
       return;
     }
     if (s.folder && s.why) bar.append(el("span", "pb-lib-count", `Stopped: ${s.why}. ${s.total} posts in ${s.folder}.`));
-    bar.append(button("Save page as library", `Saves every post this page loads, once each, into the library folder ${lib.folder}`, (b) => { b.disabled = true; PBLibrary.start(lib).catch(fail).finally(render); }));
+    bar.append(button("Save page as library", `Saves every post this page loads, once each, into the library folder ${lib.folder}`, (b) => { b.disabled = true; PBLibrary.start(lib).catch(fail).finally(render); }, true));
+  }
+
+  if (globalThis.chrome && chrome.runtime && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (msg && msg.type === "pb-library-focus") {
+        render();
+        sendResponse({ ok: true, active: !!PB.libraryOf(location.href) });
+        return false;
+      }
+      return false;
+    });
   }
 
   // X and Reddit change address without loading a page: a library stops when its page is left.

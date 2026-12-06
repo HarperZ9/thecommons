@@ -293,11 +293,60 @@ globalThis.PBQuickSites = globalThis.PBQuickSites || (() => {
     return false;
   }
 
+  const DISCORD_MSG_SEL = 'li[id^="chat-messages-"], [data-list-item-id^="chat-messages___"], [role="article"][class*="message_"], div[class*="messageListItem_"]';
+
+  function discordServerInfo() {
+    const m = /^\/channels\/([^/]+)(?:\/([^/]+))?/.exec(location.pathname);
+    const guildId = m ? m[1] : "@me";
+    const isDm = guildId === "@me";
+    let serverName = isDm ? "Direct Messages" : `Server ${guildId}`;
+    if (!isDm) {
+      const hdr = document.querySelector('nav[aria-label*="Channels"] header h2, nav[aria-label*="channels"] header h2, [class*="guildName_"], [class*="header_"] h2[class*="name_"], h2[class*="name_"]');
+      const ariaNav = document.querySelector('nav[aria-label*=" (server)"], nav[aria-label*="server"]');
+      const ariaName = ariaNav && (ariaNav.getAttribute("aria-label") || "").replace(/\s*\(server\).*$/i, "").trim();
+      const titleParts = String(document.title || "").split("|").map((s) => s.trim()).filter(Boolean);
+      const fromTitle = titleParts.length >= 2 && !/^Discord$/i.test(titleParts[1]) ? titleParts[1] : null;
+      const picked = (hdr && hdr.innerText && hdr.innerText.trim()) || fromTitle || ariaName;
+      if (picked && !/^Direct Messages$/i.test(picked)) serverName = picked;
+    }
+    return { guildId, isDm, serverName };
+  }
+
   function discordChannelInfo() {
+    const srv = discordServerInfo();
     const m = /^\/channels\/([^/]+)\/([^/]+)/.exec(location.pathname);
-    const titleEl = document.querySelector('h1[class*="title_"], [class*="titleWrapper_"] h1, header h1, [aria-label="Channel header"] h1');
-    const name = (titleEl && titleEl.innerText ? titleEl.innerText.trim() : document.title.replace(/\s*\|\s*Discord.*$/i, "").replace(/^#/, "").trim()) || "channel";
-    return { guildId: m ? m[1] : "dm", channelId: m ? m[2] : "unknown", channelName: name };
+    const titleEl = document.querySelector('h1[class*="title_"], [class*="titleWrapper_"] h1, section[aria-label="Channel header"] h1, header h1, h1[class*="heading-"]');
+    const rawTitle = document.title.replace(/^(\(\d+\)\s*)?/, "").replace(/\s*\|\s*Discord.*$/i, "").split("|")[0].replace(/^[@#]/, "").trim();
+    const name = (titleEl && titleEl.innerText ? titleEl.innerText.replace(/^[@#]/, "").trim() : rawTitle) || (m ? `channel-${m[2]}` : srv.isDm ? "home" : "server");
+    return { guildId: srv.guildId, serverName: srv.serverName, isDm: srv.isDm, channelId: m ? m[2] : null, channelName: name };
+  }
+
+  function discordDiscoverChannels(doc = document) {
+    const srv = discordServerInfo();
+    const targetGuild = srv.guildId;
+    const found = new Map();
+    const links = doc.querySelectorAll('a[href^="/channels/"], a[data-list-item-id^="channels___"]');
+    for (const a of links) {
+      const href = a.getAttribute("href") || "";
+      const m = /^\/channels\/([^/]+)\/(\d+)/.exec(href);
+      if (!m) continue;
+      const [, gid, cid] = m;
+      if (targetGuild && gid !== targetGuild) continue;
+      if (found.has(cid)) continue;
+      const aria = (a.getAttribute("aria-label") || "").trim();
+      const nameEl = a.querySelector('[class*="channelName_"], [class*="name_"], [class*="overflow_"]') || a;
+      const rawName = (nameEl.innerText || aria || cid).split("\n")[0].replace(/^[@#]/, "").trim();
+      const cleanName = rawName.replace(/\s*\((?:text|voice|forum|announcement|stage)\s+channel\)\s*$/i, "").trim() || `channel-${cid}`;
+      const isVoice = /voice channel|stage channel/i.test(aria) && !/text/i.test(aria);
+      if (isVoice) continue;
+      const kind = gid === "@me" ? "dm" : /forum/i.test(aria) ? "forum" : /thread/i.test(aria) ? "thread" : /announcement/i.test(aria) ? "announcement" : "text";
+      found.set(cid, { guildId: gid, channelId: cid, name: cleanName, href: `/channels/${gid}/${cid}`, kind, active: location.pathname.startsWith(`/channels/${gid}/${cid}`) });
+    }
+    const cur = discordChannelInfo();
+    if (cur.channelId && !found.has(cur.channelId)) {
+      found.set(cur.channelId, { guildId: cur.guildId, channelId: cur.channelId, name: cur.channelName, href: `/channels/${cur.guildId}/${cur.channelId}`, kind: cur.isDm ? "dm" : "text", active: true });
+    }
+    return [...found.values()];
   }
 
   function discordMessageMeta(node) {
@@ -309,16 +358,18 @@ globalThis.PBQuickSites = globalThis.PBQuickSites || (() => {
     const bodyEl = node.querySelector('[id^="message-content-"], [class*="messageContent_"]');
     const timeEl = node.querySelector("time[datetime]");
     const links = [...new Set([...node.querySelectorAll("a[href]")].map((a) => a.href).filter((u) => /^https?:/.test(u) && !/discord\.com\/channels\//.test(u)))];
+    const threadLinks = [...new Set([...node.querySelectorAll('a[href*="/channels/"]')].map((a) => a.href).filter((u) => /\/channels\/[^/]+\/\d+/.test(u)))];
     return {
       site: "discord",
-      title: `${ch.channelName} ${msgId}`,
+      title: `${ch.serverName} ${ch.channelName} ${msgId}`,
       text: txt(bodyEl),
       handle: txt(authorEl) || "discord-user",
       authorName: txt(authorEl) || null,
-      postUrl: `https://discord.com/channels/${ch.guildId}/${ch.channelId}/${msgId}`,
+      postUrl: `https://discord.com/channels/${ch.guildId}/${ch.channelId || "unknown"}/${msgId}`,
       postedAt: timeEl ? timeEl.getAttribute("datetime") : null,
       links,
-      fields: { guild_id: ch.guildId, channel_id: ch.channelId, channel_name: ch.channelName, message_id: msgId },
+      threadLinks,
+      fields: { guild_id: ch.guildId, server_name: ch.serverName, channel_id: ch.channelId || "unknown", channel_name: ch.channelName, message_id: msgId },
     };
   }
 
@@ -333,14 +384,15 @@ globalThis.PBQuickSites = globalThis.PBQuickSites || (() => {
       items.push(withMeta({ kind, url, el: el || null }, meta, alt || null));
     };
     // 1. Direct attachment links (original full-resolution files, PDFs, 3D GLBs, ZIPs, videos, audio, images)
-    for (const a of node.querySelectorAll('a[href*="cdn.discordapp.com/attachments/"], a[href*="media.discordapp.net/attachments/"], a[class*="originalLink_"], a[class*="fileNameLink_"], a[download]')) {
+    for (const a of node.querySelectorAll('a[href*="cdn.discordapp.com/attachments/"], a[href*="media.discordapp.net/attachments/"], a[class*="originalLink_"], a[class*="fileNameLink_"], [class*="mosaicItem_"] a[href], [class*="imageContainer_"] a[href], a[download]')) {
       const u = a.href;
       if (!u || !/^https?:/i.test(u)) continue;
+      if (!/discordapp\.(?:com|net)\/attachments\/|cdn\.discordapp\.com|\.(?:png|jpe?g|webp|avif|gif|mp4|webm|mov|mkv|wav|flac|mp3|ogg|opus|pdf|glb|gltf|obj|stl|hdr|exr|csv|tsv|json|jsonl|parquet|zip)(?:$|[?#])/i.test(u) && !a.hasAttribute("download")) continue;
       const k = PB.classifyMediaKind ? PB.classifyMediaKind({ url: u }) : (PB.mediaKindOf("", u) || "file");
       const kind = k === "image" ? (/\.gif(?:$|[?#])/i.test(u) ? "gif" : "image") : k === "video" || k === "audio" ? k : "file";
       pushItem(kind, u, a.textContent && a.textContent.trim(), a);
     }
-    // 2. Rendered images, videos, and voice/audio players inside the message accessories
+    // 2. Rendered images, videos, embeds, and voice/audio players inside the message accessories
     for (const v of node.querySelectorAll("video")) {
       const u = v.currentSrc || v.src || (v.querySelector("source") && v.querySelector("source").src);
       if (u && /^https?:/i.test(u)) pushItem("video", u, v.getAttribute("aria-label"), v);
@@ -349,7 +401,7 @@ globalThis.PBQuickSites = globalThis.PBQuickSites || (() => {
       const u = au.currentSrc || au.src || (au.querySelector("source") && au.querySelector("source").src);
       if (u && /^https?:/i.test(u)) pushItem("audio", u, au.getAttribute("aria-label"), au);
     }
-    for (const img of node.querySelectorAll('[id^="message-accessories-"] img, [class*="imageWrapper_"] img, [class*="embedMedia_"] img, [class*="attachment_"] img, img[src*="discordapp"]')) {
+    for (const img of node.querySelectorAll('[id^="message-accessories-"] img, [class*="imageWrapper_"] img, [class*="embedMedia_"] img, [class*="embedImage_"] img, [class*="embedThumbnail_"] img, [class*="mediaAttachmentsContainer_"] img, [class*="attachment_"] img, img[src*="discordapp"]')) {
       const link = img.closest("a[href]");
       const raw = (link && /discordapp\.(?:com|net)\/attachments\//.test(link.href) ? link.href : null) || img.currentSrc || img.src;
       if (!raw || /^data:/i.test(raw)) continue;
@@ -359,7 +411,7 @@ globalThis.PBQuickSites = globalThis.PBQuickSites || (() => {
   }
 
   function discordTarget(el) {
-    const msg = closestAcross(el, 'li[id^="chat-messages-"], [data-list-item-id^="chat-messages___"]');
+    const msg = closestAcross(el, DISCORD_MSG_SEL);
     const meta = msg ? discordMessageMeta(msg) : null;
     if (el.tagName === "VIDEO" || el.tagName === "AUDIO") {
       const u = discordFullUrl(el.currentSrc || el.src || (el.querySelector("source") && el.querySelector("source").src));
@@ -377,12 +429,12 @@ globalThis.PBQuickSites = globalThis.PBQuickSites || (() => {
   // Instagram reads its own page data (quick-instagram.js).
   const ig = () => globalThis.PBQuickInstagram || null;
   return Object.freeze({
-    isX, isReddit, isDiscord, COMMENT, xData: () => xPosts, xUrl, discordFullUrl, discordChannelInfo, discordMessageMedia, discordMessageMeta,
+    isX, isReddit, isDiscord, COMMENT, DISCORD_MSG_SEL, xData: () => xPosts, xUrl, discordFullUrl, discordServerInfo, discordChannelInfo, discordDiscoverChannels, discordMessageMedia, discordMessageMeta,
     commentMetaOf: (node) => (isReddit ? redditCommentMeta(node) : null),
     targetFor: (el) => (isX ? xTargetTitled(el) : isReddit ? redditTarget(el) : isDiscord ? discordTarget(el) : ig() ? ig().targetFor(el) : null),
     postMedia: (node) => (isX ? xPost(node) : isReddit ? redditPost(node) : isDiscord ? discordMessageMedia(node) : { title: document.title, items: [] }),
     // The post an element sits in, and that post's words, for a note of a text post.
-    postOf: (el) => (el ? closestAcross(el, isX ? "article" : isReddit ? "shreddit-post" : isDiscord ? 'li[id^="chat-messages-"], [data-list-item-id^="chat-messages___"]' : "article") : null),
+    postOf: (el) => (el ? closestAcross(el, isX ? "article" : isReddit ? "shreddit-post" : isDiscord ? DISCORD_MSG_SEL : "article") : null),
     postMetaOf: (node) => (isX ? xMeta(node) : isReddit ? redditMeta(node) : isDiscord ? discordMessageMeta(node) : null),
   });
 })();

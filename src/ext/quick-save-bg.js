@@ -9,6 +9,7 @@ globalThis.PBQuickBg = (() => {
   const ITEMS = [
     ["pb-dl", "Download", ["image", "video", "audio"]],
     ["pb-dl-here", "Download media here", ["page", "link", "frame"]],
+    ["pb-dl-all-page", "Download all media & study this page", ["page", "image", "video", "audio", "link", "frame"]],
     ["pb-page", "Save page", ["page", "link", "frame", "selection"]],
     ["pb-capture", "Capture as evidence", ["image", "video", "audio", "page", "link", "frame"]],
     ["pb-study", "Study", ["image", "video", "audio", "page", "link", "frame", "selection"]],
@@ -37,6 +38,10 @@ globalThis.PBQuickBg = (() => {
   async function onClick(info, tab) {
     const id = info.menuItemId;
     if (!tab || !ITEMS.some(([x]) => x === id)) return;
+    if (id === "pb-dl-all-page") {
+      if (globalThis.PBSaveToDaylight) PBSaveToDaylight(tab, null, null, 0).catch((e) => console.error("[cmmns] download all page failed", e));
+      return;
+    }
     // Source-protection mode: no download from a host. The page is told why, never left silent.
     if (!/copy-(link|caption)$|^pb-(note|card|page)$/.test(id) && !(id === "pb-study" && info.selectionText) && (await settings()).protection) { chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [PROTECTED_SAVE], func: (t) => alert(t) }).catch(() => {}); return; }
     try {
@@ -184,8 +189,55 @@ globalThis.PBQuickBg = (() => {
     return { board: board.name, kept };
   }
 
+  function freshFiles() {
+    const manifest = chrome.runtime.getManifest();
+    const cs = (manifest.content_scripts || []).find((c) => Array.isArray(c.js) && c.js.includes("quick-inline.js"));
+    const mjs = (cs && cs.js) || [];
+    const want = new Set([
+      "core.bundle.js", "guard.js", "settings.js", ...PAGE,
+      "yt-reference.js", "yt-full.js", "quick-inline.js", "quick-hover-ui.js", "quick-hover.js",
+      "library.js", "library-ui.js", "likes.js", "likes-ui.js", "discord-ui.js",
+    ]);
+    // Preserve exact manifest load order (including optional scroll scripts when present in this build).
+    const ordered = mjs.filter((f) => want.has(f) || /-scroll\.js$/.test(f));
+    for (const f of want) if (!ordered.includes(f)) ordered.push(f);
+    return ordered;
+  }
+
+  async function ensureFreshTab(tabId) {
+    const files = freshFiles();
+    await chrome.scripting.executeScript({ target: { tabId }, files });
+  }
+
+  async function refreshOpenTabs() {
+    const sites = (chrome.runtime.getManifest().content_scripts || []).filter((c) => c.js.includes("quick-inline.js")).flatMap((c) => c.matches);
+    const tabs = await chrome.tabs.query({ url: sites }).catch(() => []);
+    const files = freshFiles();
+    for (const t of tabs) chrome.scripting.executeScript({ target: { tabId: t.id }, files }).catch(() => {});
+  }
+
   function onMessage(msg, sender, sendResponse) {
-    if (!msg || !sender.tab) return false;
+    if (!msg) return false;
+    if (msg.type === "pb-discord-open" && msg.tabId != null) {
+      chrome.tabs.sendMessage(msg.tabId, { type: "pb-discord-toggle", open: true, tab: msg.tab || "channel" })
+        .catch(async () => {
+          await ensureFreshTab(msg.tabId);
+          return chrome.tabs.sendMessage(msg.tabId, { type: "pb-discord-toggle", open: true, tab: msg.tab || "channel" });
+        })
+        .then((r) => sendResponse(r || { ok: true }), (e) => sendResponse({ error: e.message }));
+      return true;
+    }
+    if (msg.type === "pb-wake-tab" && msg.tabId != null) {
+      ensureFreshTab(msg.tabId).then(() => sendResponse({ ok: true }), (e) => sendResponse({ error: e.message }));
+      return true;
+    }
+    if (msg.type === "pb-quick-page-study" && msg.tabId != null) {
+      inject(msg.tabId, 0)
+        .then((target) => chrome.scripting.executeScript({ target, func: () => PBQuickText.run("page", { study: true }).then(() => ({ ok: true })) }))
+        .then(() => sendResponse({ ok: true }), (e) => sendResponse({ error: e.message }));
+      return true;
+    }
+    if (!sender.tab) return false;
     if (msg.type === "pb-qs-bytes") { fromBytes(msg).then(sendResponse, (e) => sendResponse({ error: e.message })); return true; }
     if (msg.type === "pb-qs-download") { download(msg).then(sendResponse, (e) => sendResponse({ error: e.message })); return true; }
     if (msg.type === "pb-qs-max-manifest-seq") { maxManifestSeq().then(sendResponse, () => sendResponse({ maxSeq: 0 })); return true; }
@@ -193,19 +245,11 @@ globalThis.PBQuickBg = (() => {
     return false;
   }
 
-  // After an install or update, pages that were already open keep the old scripts, which can no
-  // longer reach the extension. The download parts are loaded into them again, so their buttons
-  // and the hover control work at once and save into the right folder without a page reload.
-  const FRESH = ["core.bundle.js", "guard.js", "settings.js", ...PAGE, "yt-reference.js", "yt-full.js", "quick-inline.js", "quick-hover-ui.js", "quick-hover.js", "library-ui.js", "library.js", "likes.js", "likes-ui.js"];
-  async function refreshOpenTabs() {
-    const sites = (chrome.runtime.getManifest().content_scripts || []).filter((c) => c.js.includes("quick-inline.js")).flatMap((c) => c.matches);
-    const tabs = await chrome.tabs.query({ url: sites }).catch(() => []);
-    for (const t of tabs) chrome.scripting.executeScript({ target: { tabId: t.id }, files: FRESH }).catch(() => {});
-  }
   chrome.runtime.onInstalled.addListener((d) => { if (d.reason === "update" || d.reason === "install") refreshOpenTabs(); });
+  if (chrome.runtime.onStartup) chrome.runtime.onStartup.addListener(() => { refreshOpenTabs(); });
 
   if (chrome.contextMenus) chrome.contextMenus.onClicked.addListener((info, tab) => { onClick(info, tab); });
   if (chrome.downloads && chrome.downloads.onDeterminingFilename) chrome.downloads.onDeterminingFilename.addListener(onFilename);
   chrome.runtime.onMessage.addListener(onMessage);
-  return Object.freeze({ create, download, onClick, reference, inject, settings });
+  return Object.freeze({ create, download, onClick, reference, inject, settings, freshFiles, ensureFreshTab });
 })();

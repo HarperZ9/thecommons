@@ -10,7 +10,24 @@
 <header><h1>CMMNS</h1><span id="site"></span></header>
 <main>
   <p id="protection-on" class="done" hidden>Source protection is on: CMMNS makes no request.</p>
-  <p id="sentence" class="lead">Open a post, channel, or feed on X, Discord, YouTube, Reddit, Facebook, Instagram, Bluesky, Threads, TikTok, or any website.</p>
+  <section id="download-hub" class="hub bare" aria-label="Download All and Study">
+    <div id="discord-hub" class="hub-group" hidden>
+      <button id="discord-open-channel" class="primary" type="button">Open Discord Channel &amp; Media Downloader</button>
+      <button id="discord-open-server" type="button">Download Entire Discord Server</button>
+    </div>
+    <div id="social-bulk-hub" class="hub-group" hidden>
+      <button id="social-wake-bar" class="primary" type="button">Open In-Page Download All Bar</button>
+      <div class="hub-row" id="x-shortcuts" hidden>
+        <button id="open-x-likes" type="button">X Likes</button>
+        <button id="open-x-bookmarks" type="button">X Bookmarks</button>
+      </div>
+    </div>
+    <div class="hub-group">
+      <button id="media-save" class="primary" type="button">Download All Media &amp; Study This Page</button>
+      <button id="page-save-study" type="button">Save Full Page Text + Media to Study</button>
+    </div>
+  </section>
+  <p id="sentence" class="lead">Open a post, channel, server, or webpage to download all media, capture transcripts, or inspect sources.</p>
   <section id="server" class="server bare" hidden>
     <p id="server-text"></p>
     <button id="server-on" type="button">Turn on CMMNS here</button>
@@ -28,7 +45,6 @@
     <button id="analyze" type="button">Analyse a file</button>
     <button id="case-add" type="button">Add to case</button>
     <button id="case-save" type="button">Save case list</button>
-    <button id="media-save" type="button">Download all media &amp; study site</button>
     <button id="collections" type="button">Collections</button>
     <button id="convert" type="button">Convert or compress a file</button>
     <button id="protect" type="button">Source protection</button>
@@ -51,7 +67,7 @@
 <footer>CMMNS reads the site you are on. Other coverage and evidence lookups reach further once you turn them on.</footer>
 <script src="core.bundle.js"></script>
 <script src="guard.js"></script>
-  <script src="settings.js"></script>
+<script src="settings.js"></script>
 <script src="popup-server.js"></script>
 <script src="case-inbox.js"></script>
 <script src="adblock-popup.js"></script>

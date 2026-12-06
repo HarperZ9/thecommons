@@ -154,7 +154,7 @@ globalThis.PBPageCapture = globalThis.PBPageCapture || (() => {
   }
 
   // "Save page": each plain file first, then one note that lists every file and what became of it.
-  async function files(r, p) {
+  async function files(r, p, { study = false } = {}) {
     const base = PB.pageRaw(r.summary), names = [];
     const maxFiles = p && p.pageMaxFiles === 0 ? Infinity : (p && Number(p.pageMaxFiles)) || DEFAULT_MAX_FILES;
     let n = 0;
@@ -164,7 +164,7 @@ globalThis.PBPageCapture = globalThis.PBPageCapture || (() => {
       if (p.protection) { item.file = "not saved (source protection is on, so no file was asked for)"; continue; }
       if (++n > maxFiles) { item.file = `not saved (over the ${maxFiles} files one page save takes)`; continue; }
       PBQuickToast.show(`Saving the page's files: ${n}`, { stay: 0 });
-      const got = await PBQuickSave.start({ ...t, meta: { ...base, kind: "media", alt: item.alt } }, { quiet: true, oneSidecar: true, title: base.title, index: i, total: r.targets.length });
+      const got = await PBQuickSave.start({ ...t, meta: { ...base, kind: "media", alt: item.alt } }, { quiet: true, oneSidecar: true, study, title: base.title, index: i, total: r.targets.length });
       const name = (got.names || [])[0] || (got.already && (/as (.+?)\.?$/.exec(got.line || "") || [])[1]) || null;
       item.file = got.ok && name ? name : got.already ? "saved earlier" : `not saved (${got.line || "the download did not start"})`;
       if (got.ok && (got.names || []).length) names.push(...got.names);
@@ -176,7 +176,7 @@ globalThis.PBPageCapture = globalThis.PBPageCapture || (() => {
     const r = read(info);
     let p;
     try { const k = PB.SETTINGS_KEY; p = PB.normalizeSettings((await chrome.storage.local.get(k))[k]); } catch { p = PB.normalizeSettings(null); }
-    const names = info.selection ? [] : await files(r, p);
+    const names = info.selection ? [] : await files(r, p, { study: !!info.study });
     if (info.selection) for (const m of r.summary.media) m.file = "not saved (a selection keeps the words and the addresses of its media)";
     const record = PB.pageRaw(r.summary);
     return record.text || record.items.length ? { raw: record, names } : null;

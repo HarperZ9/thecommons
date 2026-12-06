@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Save to CMMNS · CMMNS</title>
+<title>Download All &amp; Study · CMMNS</title>
 <link rel="stylesheet" href="canon.css">
 <link rel="stylesheet" href="pages.css">
 <link rel="stylesheet" href="media.css">
@@ -11,22 +11,47 @@
 <body>
 <main class="wide">
   <header>
-    <h1>Save to CMMNS</h1>
+    <h1>Download All &amp; Study Workbench</h1>
     <p class="lead" id="from">Reading what the page loaded.</p>
   </header>
+  <section class="download-bar" aria-label="Download All Controls">
+    <div class="actions top-actions">
+      <button id="download-all-top" class="primary" type="button">Download All Selected to Study Folder</button>
+      <button id="rescan-scroll" type="button">Auto-Scroll &amp; Deep Re-Scan Page</button>
+      <button id="export-manifest" type="button">Export Manifest JSONL</button>
+      <button id="dl-pause" type="button" hidden>Pause</button>
+      <button id="dl-stop" type="button" hidden>Stop</button>
+    </div>
+    <div class="progress-wrap" id="dl-progress-wrap" hidden>
+      <div class="progress-track"><div class="progress-fill" id="dl-progress"></div></div>
+    </div>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+  </section>
   <section aria-labelledby="h-pick">
     <h2 id="h-pick">Media on the page</h2>
-    <p class="muted" id="pick-hint">Filter by category, hide tiny UI icons and GIFs, then download everything straight into the Study pipeline or keep selected files in a browser collection.</p>
+    <p class="muted" id="pick-hint">Filter by modality, minimum resolution, or URL pattern, auto-scroll lazy galleries, then download straight into categorized Study folders with Harrington tri-channel digests or keep selected files in a browser collection.</p>
     <div class="toolbar" id="filter-bar">
       <div class="tags" id="cat-filters" role="group" aria-label="Filter media by category"></div>
+      <label for="min-size">Min size
+        <select id="min-size">
+          <option value="0">Any size</option>
+          <option value="128" selected>At least 128 px</option>
+          <option value="256">At least 256 px</option>
+          <option value="512">At least 512 px</option>
+          <option value="1024">At least 1024 px</option>
+        </select>
+      </label>
+      <input id="search-filter" type="search" placeholder="Filter by URL, alt text, or extension...">
       <label><input type="checkbox" id="hide-noise" checked> Hide tiny icons, trackers, and UI GIFs</label>
+      <label><input type="checkbox" id="route-study" checked> Route to Study pipeline</label>
+      <label><input type="checkbox" id="skip-dups" checked> Skip already downloaded</label>
       <button id="select-all" type="button">Select all shown</button>
       <button id="select-none" type="button">Clear selection</button>
     </div>
     <ul id="found" class="media-grid" aria-label="Media found on the page"></ul>
   </section>
   <section aria-labelledby="h-where">
-    <h2 id="h-where">Where it goes</h2>
+    <h2 id="h-where">Browser Collection &amp; Archival</h2>
     <fieldset class="where">
       <legend class="muted">Collection</legend>
       <label><input type="radio" name="where" value="case" checked> Investigation case</label>
@@ -59,12 +84,11 @@
       </select>
     </div>
     <div class="actions">
-      <button id="download-all-study" type="button">Download all shown to Study folder</button>
+      <button id="download-all-study" class="primary" type="button">Download all shown to Study folder</button>
       <button id="save" type="button">Save to browser collection</button>
       <button id="more" type="button" hidden>Allow and continue</button>
       <a href="collections.html" id="open-collections">Open collections</a>
     </div>
-    <p id="status" class="status" role="status" aria-live="polite"></p>
     <ul id="results" class="plain results"></ul>
   </section>
 </main>

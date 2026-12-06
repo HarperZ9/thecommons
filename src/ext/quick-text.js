@@ -71,12 +71,13 @@ globalThis.PBQuickText = globalThis.PBQuickText || (() => {
   // whole (page-capture.js): its text, its own metadata, and the files it offers as plain addresses.
   const pagePost = (info) => { const p = info.at || (globalThis.PBHover && PBHover.lastPoint()); return info.selection ? null : postMeta(p ? PBQuickResolve.stackAt(p.x, p.y)[0] || null : null); };
   async function page(info, post) {
-    if (post) return save(post);
+    const study = !!info.study;
+    if (post) return save(post, { study });
     if (globalThis.PBYouTube && PBYouTube.isYouTube && PBYouTube.videoId()) return PBYouTube.saveReference();
-    toast("Saving the page", { stay: 0 });
+    toast(study ? "Saving the page to Study" : "Saving the page", { stay: 0 });
     const got = globalThis.PBPageCapture ? await PBPageCapture.save(info) : null;
     if (!got) { toast("This page shows no text or media to save.", { tone: "no" }); return { ok: false, line: "nothing to save" }; }
-    return save(got.raw, { files: got.names });
+    return save(got.raw, { files: got.names, study });
   }
 
   // From the right-click menu, the hover control and the post buttons. action: note | study | card | caption | page.

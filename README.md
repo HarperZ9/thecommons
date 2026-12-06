@@ -4,7 +4,7 @@
 
 # The Commons (`thecommons` / CMMNS)
 
-**Protecting the shared civic commons.** Public knowledge erodes when evidence hides behind opaque platform engagement ranking, cloud C2PA signing silos, or vanishing threads. The Commons (`HarperZ9/thecommons`, `v3.14.0`, spoken "commons", `AGPL-3.0-only` extension and CLI, `MIT` `kernels/`, `CC-BY-4.0` data and docs) puts local-first provenance, primary-record tracing, Discord full-channel archival, X Likes and Bookmarks hybrid scrolling, universal arbitrary-site deep media crawling, Daylight (`53,000+` indexed local-first captures), and BuildLang `N151` WASM/native multimodal study digestion directly into your browser and terminal, with zero server telemetry and zero platform gatekeeping.
+**Protecting the shared civic commons.** Public knowledge erodes when evidence hides behind opaque platform engagement ranking, cloud C2PA signing silos, or vanishing threads. The Commons (`HarperZ9/thecommons`, `v3.14.1`, spoken "commons", `AGPL-3.0-only` extension and CLI, `MIT` `kernels/`, `CC-BY-4.0` data and docs) puts local-first provenance, primary-record tracing, Discord full-channel archival, X Likes and Bookmarks hybrid scrolling, universal arbitrary-site deep media crawling, Daylight (`53,000+` indexed local-first captures), and BuildLang `N151` WASM/native multimodal study digestion directly into your browser and terminal, with zero server telemetry and zero platform gatekeeping.
 
 On social platforms (X, YouTube, Reddit, Discord, Facebook, Instagram, Bluesky, Threads, TikTok, and Mastodon servers you enable), hovering a reply opens an evidence window beside it: platform account placement, coordination signals, posting cadence, argument structure, and 19,000 ClaimReview fact-checker records across 319 outlets. Inside Discord, inline download and study controls plus a one-click **Download All** channel exporter walk full channel history, filter tiny emojis and avatars, and save full-resolution media alongside `daylight.sidecar/1` and `study_digest.json`. On X Likes and Bookmarks, hybrid scrolling captures collections without blocking native webpage scrolling. On any webpage, the universal deep crawler scans Shadow DOM, `<picture><source srcset>`, lazy attributes, CSS backgrounds, `<video>`/`<audio>`, direct PDF/3D/dataset links, Schema.org, RSS, Atom, and JSON data islands, drops tiny UI spinners and tracking pixels (`< 128 px`), deduplicates to highest resolution, categorizes across 7 modalities, and exports every shown item into `daylight.sidecar/1`, `manifest-*.jsonl`, and deterministic `harrington-tri-channel/1` deep study digestion. From the terminal, The Commons drives a direct multi-site and YouTube `.mp4`, `.flac`, and transcript study pipeline (`#150..#152`), indexes a `465,147`-record multimodal corpus (`N101` typed `bld_code` descriptors across `168,862` photos, `5,301` videos, `3,135` audio tracks, and `287,849` documents), runs `33` zero-dependency Browser and Node V8 WebAssembly verification modules (`kernels/wasm-bridge-v8/` including `cmmns_deep_digestion_n151.wasm`), and verifies RFC 6962 `O(N log N)` Merkle provenance bundles (`cmmns provenance cib-verify`, `28/28` proofs plus fail-closed PII firewall) offline. On a phone, tap the post's CMMNS button. The Commons was previously hosted at `HarperZ9/cmmns` (formerly Daylight Commons, and Radar before that; `HarperZ9/cmmns` and `HarperZ9/provenance-badges` are archived pointers to this repository).
 
@@ -196,7 +196,7 @@ everything, reduce motion and enlarge text.
 
 ## Full-ecosystem constellation
 
-The Commons (`HarperZ9/thecommons`, `v3.14.0`, full suite passing) and Daylight (`53,000+` indexed local-first captures) provide local-first archival, provenance, and multimodal study across the full Sovereign Epistemics ecosystem anchored at [harperz9.github.io](https://harperz9.github.io/):
+The Commons (`HarperZ9/thecommons`, `v3.14.1`, full suite passing) and Daylight (`53,000+` indexed local-first captures) provide local-first archival, provenance, and multimodal study across the full Sovereign Epistemics ecosystem anchored at [harperz9.github.io](https://harperz9.github.io/):
 
 <p align="center">
   <a href="https://harperz9.github.io/">
@@ -219,7 +219,7 @@ The Commons (`HarperZ9/thecommons`, `v3.14.0`, full suite passing) and Daylight 
 
 ## Peer-Comparison Benchmarks
 
-| Category | The Commons (`v3.14.0`) and `Articulate` Verified Result | Opaque Platform or Cloud Silo Baseline | Reproducible Command |
+| Category | The Commons (`v3.14.1`) and `Articulate` Verified Result | Opaque Platform or Cloud Silo Baseline | Reproducible Command |
 | :-- | :-- | :-- | :-- |
 | Public-Record Merkle Provenance (`cib-verify`) | RFC 6962 `O(N log N)` tree (`28/28` inclusion and consistency proofs) plus fail-closed PII firewall (`< 128 MB` RAM, `< 10 s`) | Cloud C2PA signing vendors require remote API keys, omit PII firewalls, and drop social thread context | `node bin/radar.mjs provenance cib-verify <bundle.json>` |
 | In-Browser and V8 Formal Kernels (`wasm-bridge-v8`) | `32` pure-OSI `MIT` BuildLang `.wasm` modules (`600.72 KB`, `0` npm deps, WebCrypto SHA-256 pre-compile gate) | Heavy bundled JS SDKs with hundreds of transitive npm packages and unverified runtime code | `node kernels/wasm-bridge-v8/cmmns_wasm_bridge_v8.test.mjs` |

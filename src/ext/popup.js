@@ -1,4 +1,5 @@
-// Toolbar popup: what CMMNS sees on the current page, the main actions, pause and two settings.
+// Toolbar popup: Download All & Study hub, what CMMNS sees on the current page, the main actions,
+// pause and settings.
 (async () => {
   "use strict";
   const $ = (id) => document.getElementById(id);
@@ -26,27 +27,75 @@
   document.getElementById("transparency").addEventListener("click", () => { chrome.tabs.create({ url: chrome.runtime.getURL("transparency.html") }); window.close(); });
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  // Source protection (protection.html) and "What CMMNS shows about you" (selfaudit.html, which
-  // reads this tab only when it is your own profile).
+  const tabUrl = (tab && tab.url) || "";
+  const isHttp = /^https?:\/\//i.test(tabUrl);
+  let host = "";
+  try { host = isHttp ? new URL(tabUrl).hostname.replace(/^www\./, "") : ""; } catch { host = ""; }
+  const isDiscord = /(^|\.)discord\.com$/i.test(host);
+  const isX = /^(x|twitter|mobile\.x|mobile\.twitter)\.com$/i.test(host);
+  const isReddit = /(^|\.)reddit\.com$/i.test(host);
+  const onXCol = isX && PB.xCollectionRoute && !!PB.xCollectionRoute(tabUrl);
+  const onLib = (isX || isReddit) && PB.libraryOf && !!PB.libraryOf(tabUrl);
+
+  // Source protection (protection.html) and "What CMMNS shows about you" (selfaudit.html).
   const protectedMode = PBSettings.get().protection;
   $("protection-on").hidden = !protectedMode;
   $("protect").addEventListener("click", () => { chrome.tabs.create({ url: chrome.runtime.getURL("protection.html") }); window.close(); });
   $("selfaudit").addEventListener("click", () => { chrome.tabs.create({ url: chrome.runtime.getURL(`selfaudit.html${tab && tab.id != null ? `?tab=${tab.id}` : ""}`) }); window.close(); });
+
+  // Context-aware Download All Hub at the top of the popup.
+  if (isDiscord && tab && tab.id != null) {
+    $("site").textContent = "Discord";
+    $("discord-hub").hidden = false;
+    $("media-save").classList.remove("primary");
+    $("sentence").textContent = "Download the active Discord channel, scan and download an entire server, or inspect every attachment on screen.";
+    const openDiscord = (subTab) => {
+      chrome.runtime.sendMessage({ type: "pb-discord-open", tabId: tab.id, tab: subTab })
+        .then(() => window.close())
+        .catch((e) => console.error("[cmmns] could not open Discord archiver", e));
+    };
+    $("discord-open-channel").addEventListener("click", () => openDiscord("channel"));
+    $("discord-open-server").addEventListener("click", () => openDiscord("server"));
+  } else if ((isX || isReddit) && tab && tab.id != null) {
+    $("social-bulk-hub").hidden = false;
+    if (isX) $("x-shortcuts").hidden = false;
+    const wakeBtn = $("social-wake-bar");
+    if (onXCol) {
+      wakeBtn.textContent = "Open X Likes / Bookmarks Download All Bar";
+      $("media-save").classList.remove("primary");
+    } else if (onLib) {
+      wakeBtn.textContent = "Open Page Library Download All Bar";
+      $("media-save").classList.remove("primary");
+    } else {
+      wakeBtn.hidden = true;
+    }
+    wakeBtn.addEventListener("click", async () => {
+      await chrome.runtime.sendMessage({ type: "pb-wake-tab", tabId: tab.id }).catch(() => {});
+      await chrome.tabs.sendMessage(tab.id, { type: onXCol ? "pb-likes-focus" : "pb-library-focus" }).catch(() => {});
+      window.close();
+    });
+    $("open-x-likes").addEventListener("click", () => { chrome.tabs.create({ url: "https://x.com/i/history/likes" }); window.close(); });
+    $("open-x-bookmarks").addEventListener("click", () => { chrome.tabs.create({ url: "https://x.com/i/bookmarks" }); window.close(); });
+  }
+
+  // Universal Download All & Full-Page Study actions (available on every http/https page).
+  $("media-save").disabled = !isHttp;
+  $("media-save").addEventListener("click", () => chrome.runtime.sendMessage({ type: "pb-media-scan", tab }).then(() => window.close()).catch((e) => console.error("[cmmns] could not read the page's media", e)));
+  $("page-save-study").disabled = !isHttp || protectedMode;
+  $("page-save-study").addEventListener("click", () => chrome.runtime.sendMessage({ type: "pb-quick-page-study", tabId: tab.id }).then(() => window.close()).catch((e) => console.error("[cmmns] could not save page to study", e)));
+
   // Add to case (src/ext/case-inbox.js): this tab's address and title, kept in this browser only.
   const caseCount = (n) => { $("case-save").textContent = n ? `Save case list (${n})` : "Save case list"; $("case-save").disabled = !n; };
   $("case-add").disabled = !PBCaseInbox.row(tab);
   PBCaseInbox.load().then((l) => caseCount(l.length)).catch((e) => console.error("[cmmns] could not read the case list", e));
   $("case-add").addEventListener("click", () => PBCaseInbox.add(tab).then((l) => { caseCount(l.length); $("case-add").textContent = "Added to case"; $("case-add").disabled = true; })
     .catch((e) => console.error("[cmmns] could not add to the case list", e)));
-  // Save media (src/ext/media-bg.js): this click lets CMMNS read this tab once.
-  $("media-save").disabled = !(tab && /^https?:/.test(tab.url || ""));
-  $("media-save").addEventListener("click", () => chrome.runtime.sendMessage({ type: "pb-media-scan", tab }).then(() => window.close()).catch((e) => console.error("[cmmns] could not read the page's media", e)));
   for (const page of ["collections", "convert"]) $(page).addEventListener("click", () => { chrome.tabs.create({ url: chrome.runtime.getURL(page + ".html") }); window.close(); });
   PBAdblockPopup.wire(tab);
   $("case-save").addEventListener("click", () => PBCaseInbox.load().then((l) => PBCaseInbox.save(l)).catch((e) => console.error("[cmmns] could not save the case list", e)));
   const send = (msg) => (tab && tab.id != null ? chrome.tabs.sendMessage(tab.id, msg).catch(() => null) : Promise.resolve(null));
   // The site card for the page being read: injected into this tab only, only on this click.
-  const web = tab && /^https?:\/\//.test(tab.url || "") || (tab && !tab.url);
+  const web = isHttp || (tab && !tab.url);
   $("sitecard").disabled = !web;
   $("sitecard").addEventListener("click", () => {
     chrome.runtime.sendMessage({ type: "pb-site-page", tabId: tab.id }).then((r) => { if (r && r.error) console.error("[cmmns] site card failed", r.error); window.close(); })
@@ -69,7 +118,7 @@
   if (!s) { buttons.forEach((b) => ($(b).disabled = true)); await PBServer.offer(tab); return; }
 
   $("site").textContent = s.site + (s.feed ? " feed" : " thread");
-  $("sentence").textContent = s.sentence || (s.feed ? "Rest the pointer on any post to see what CMMNS knows about it." : "Reading the thread…");
+  $("sentence").textContent = s.sentence || (s.feed ? "Rest the pointer on any post to see what CMMNS knows about it." : "Reading the thread...");
   const facts = [
     ["Posts on screen", s.posts],
     ["Accounts read", `${s.lookedUp} of ${s.lookedUp + s.pending}`],

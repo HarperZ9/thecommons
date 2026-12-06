@@ -59,6 +59,14 @@ function claimIndex() {
   return claimsReady;
 }
 
+globalThis.PBClaimsBg = Object.freeze({
+  async matchText(text, { fromImage = false } = {}) {
+    const index = await claimIndex();
+    if (!index || !text) return [];
+    return PB.matchClaims(index, String(text), { fuzzy: !!fromImage }) || [];
+  },
+});
+
 // The window's two faces (fonts.js) as bytes: the page never loads an extension URL, so the
 // fonts need no web-accessible resource and pass any font policy the site sets.
 let fontsReady = null;

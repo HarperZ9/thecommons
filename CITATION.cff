@@ -3,8 +3,8 @@ message: "If you use this software, please cite it using these metadata."
 type: software
 title: "The Commons (CMMNS)"
 abstract: "The Commons (CMMNS, formerly Daylight Commons, and Radar before that) is a site-agnostic browser extension and local archival CLI for Chrome, Edge, Brave, and Firefox. It surfaces account provenance, coordination signals, rhetoric and argument structure, fact-checker matches, Discord channel archival, X Likes and Bookmarks hybrid scrolling, universal webpage deep media crawling (cmmns.page/1), BuildLang N151 WASM deep digestion, and offline Web and AI provenance verification."
-version: "3.14.1"
-date-released: "2026-12-05"
+version: "3.15.0"
+date-released: "2026-12-06"
 authors:
   - family-names: "Harper"
     given-names: "Zain Dana"

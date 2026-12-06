@@ -72,10 +72,14 @@
   async function reportTabs(ws) {
     if (!ws || ws.readyState !== 1 || typeof chrome === "undefined" || !chrome.tabs || !chrome.tabs.query) return;
     try {
-      const tabs = await chrome.tabs.query({ url: ["https://discord.com/*", "https://ptb.discord.com/*", "https://canary.discord.com/*", "https://x.com/*", "https://www.reddit.com/*"] });
+      const tabs = await chrome.tabs.query({ url: ["https://*/*", "http://*/*"] });
+      const safeTabs = (tabs || [])
+        .filter((t) => t && t.url && !checkSensitiveTarget(t.url).sensitive)
+        .slice(0, 60)
+        .map((t) => ({ id: t.id, url: t.url || "", title: t.title || "", active: !!t.active }));
       ws.send(JSON.stringify({
         type: "cmmns-relay-tabs",
-        tabs: (tabs || []).map((t) => ({ id: t.id, url: t.url || "", title: t.title || "" })),
+        tabs: safeTabs,
       }));
     } catch { /* ignore */ }
   }
@@ -115,6 +119,100 @@
     return { ok: !!(resp && resp.ok), verdict: resp && resp.ok ? "ALLOW" : "REFUSE", action, tabId: tab.id, targetUrl, detail: resp };
   }
 
+  async function detectLiveSensitiveDom(tabId) {
+    try {
+      const [probe] = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => {
+          const hasPasswordField = !!document.querySelector('input[type="password"]');
+          const hasCaptcha = !!document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha, .cf-turnstile');
+          const hasPaymentForm = !!document.querySelector('input[autocomplete="cc-number"], input[name*="cardnumber" i], iframe[src*="stripe.com"], iframe[src*="braintreegateway"]');
+          return { hasPasswordField, hasCaptcha, hasPaymentForm };
+        },
+      });
+      return (probe && probe.result) || {};
+    } catch {
+      return {};
+    }
+  }
+
+  async function executeWebRelayAction(cmd) {
+    const action = String(cmd && cmd.action || "");
+    if (!/^web_(scan_media|download_all_media|capture_study|gather_distill|provenance_audit)$/.test(action)) return null;
+    if (typeof chrome === "undefined" || !chrome.tabs) return { ok: false, verdict: "REFUSE", reason: "chrome_tabs_unavailable" };
+    const p = (cmd && cmd.params) || {};
+    const targetUrl = String(cmd && cmd.targetUrl || "").trim();
+    const check = checkSensitiveTarget(targetUrl, cmd && cmd.context);
+    if (check.sensitive) return { ok: false, verdict: "HANDOFF", handoff_required: true, reason: check.reason };
+
+    const allTabs = await chrome.tabs.query({ url: ["https://*/*", "http://*/*"] }).catch(() => []);
+    let tab = (allTabs || []).find((t) => t && t.url === targetUrl)
+      || (allTabs || []).find((t) => t && t.url && targetUrl && t.url.startsWith(targetUrl))
+      || null;
+    if (!tab && p.open_if_missing !== false) {
+      tab = await chrome.tabs.create({ url: targetUrl, active: false });
+      for (let i = 0; i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 250));
+        const cur = await chrome.tabs.get(tab.id).catch(() => null);
+        if (cur && cur.status === "complete") { tab = cur; break; }
+      }
+    }
+    if (!tab || tab.id == null) {
+      return { ok: false, verdict: "REFUSE", reason: "target_tab_not_open", targetUrl };
+    }
+    const domFlags = await detectLiveSensitiveDom(tab.id);
+    const liveCheck = checkSensitiveTarget(tab.url || targetUrl, domFlags);
+    if (liveCheck.sensitive) {
+      return { ok: false, verdict: "HANDOFF", handoff_required: true, reason: liveCheck.reason, tabId: tab.id };
+    }
+
+    if (!globalThis.PBQuickBg) return { ok: false, verdict: "REFUSE", reason: "quick_bg_unavailable" };
+    if (action === "web_scan_media") {
+      const scan = await PBQuickBg.scanTabMedia(tab.id, Number(p.scroll_steps) || 0);
+      return { ok: !!scan, verdict: scan ? "ALLOW" : "REFUSE", action, tabId: tab.id, targetUrl: tab.url || targetUrl, detail: scan };
+    }
+    if (action === "web_download_all_media") {
+      const scan = await PBQuickBg.scanTabMedia(tab.id, Number(p.scroll_steps) || 0);
+      const allowedCats = Array.isArray(p.categories) && p.categories.length ? new Set(p.categories) : null;
+      const includeNoise = p.include_noise === true;
+      const items = ((scan && scan.items) || []).filter((it) => {
+        if (!it || !it.url || !/^https?:/i.test(it.url)) return false;
+        if (!includeNoise && it.noise) return false;
+        if (allowedCats && !allowedCats.has(it.category || "image")) return false;
+        return true;
+      }).slice(0, Math.max(1, Math.min(250, Number(p.max_items) || 100)));
+      const hostSlug = (() => { try { return new URL(tab.url || targetUrl).hostname.replace(/^www\./, ""); } catch { return "web"; } })();
+      const folderSlug = `web-${hostSlug.replace(/[^a-z0-9]+/g, "-").slice(0, 40)}-${Date.now().toString(36)}`;
+      let saved = 0, failed = 0;
+      const savedFiles = [];
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const baseName = (() => { try { return decodeURIComponent(new URL(it.url).pathname.split("/").pop() || "").replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80) || `item-${i + 1}`; } catch { return `item-${i + 1}`; } })();
+        try {
+          const r = await PBQuickBg.download({ url: it.url, filename: `${String(i + 1).padStart(4, "0")}-${baseName}`, site: hostSlug, fixExt: true, study: p.study !== false, library: folderSlug, noSaveAs: true });
+          saved++;
+          savedFiles.push({ url: it.url, category: it.category, filename: r && r.filename });
+        } catch { failed++; }
+      }
+      return { ok: true, verdict: "ALLOW", action, tabId: tab.id, targetUrl: tab.url || targetUrl, detail: { scanned: (scan && scan.items ? scan.items.length : 0), matched: items.length, saved, failed, folder: folderSlug, files: savedFiles.slice(0, 50) } };
+    }
+    if (action === "web_capture_study") {
+      const res = await PBQuickBg.saveGatherTab(tab.id, { action: "study-bundle", study: p.study !== false });
+      return { ok: !!(res && res.ok), verdict: res && res.ok ? "ALLOW" : "REFUSE", action, tabId: tab.id, targetUrl: tab.url || targetUrl, detail: res };
+    }
+    if (action === "web_gather_distill") {
+      const summary = await PBQuickBg.inspectGatherTab(tab.id);
+      let saved = null;
+      if (p.save_bundle !== false) saved = await PBQuickBg.saveGatherTab(tab.id, { action: "study-bundle", study: true });
+      return { ok: !!summary, verdict: summary ? "ALLOW" : "REFUSE", action, tabId: tab.id, targetUrl: tab.url || targetUrl, detail: { summary, saved } };
+    }
+    if (action === "web_provenance_audit") {
+      const audit = await PBQuickBg.auditTabProvenance(tab.id, tab.url || targetUrl);
+      return { ok: !!audit, verdict: audit ? "ALLOW" : "REFUSE", action, tabId: tab.id, targetUrl: tab.url || targetUrl, detail: audit };
+    }
+    return null;
+  }
+
   function connect() {
     if (!enabled || killed || !isLoopbackWsUrl(wsUrl) || typeof WebSocket !== "function") return false;
     disconnect();
@@ -131,7 +229,8 @@
             return;
           }
           const discordReply = await executeDiscordRelayAction(msg);
-          ws.send(JSON.stringify({ type: "cmmns-relay-result", id: msg.id, ...(discordReply || base) }));
+          const webReply = discordReply ? null : await executeWebRelayAction(msg);
+          ws.send(JSON.stringify({ type: "cmmns-relay-result", id: msg.id, ...(discordReply || webReply || base) }));
           reportTabs(ws);
         }
       } catch { /* ignore */ }

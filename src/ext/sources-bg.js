@@ -73,8 +73,13 @@
     if (msg.type === "pb-open-sites") { chrome.tabs.create({ url: chrome.runtime.getURL("sites.html") + "#" + encodeURIComponent(msg.domain || "") }); return undefined; }
     if (msg.type === "pb-coverage") return answer(coverage(msg), sendResponse);
     if (msg.type === "pb-open-options") { chrome.runtime.openOptionsPage(); return undefined; }
-    // From the toolbar popup only: an extension page has no sender tab.
-    if (msg.type === "pb-site-page" && !sender.tab && Number.isInteger(msg.tabId)) return answer(sitePage(msg.tabId).then(() => ({ ok: true })), sendResponse);
+    // From the toolbar popup (no sender tab) or from the in-page Commons dock for its own tab only.
+    if (msg.type === "pb-site-page") {
+      const targetTabId = !sender.tab && Number.isInteger(msg.tabId) ? msg.tabId : (sender.tab && Number.isInteger(sender.tab.id) ? sender.tab.id : null);
+      if (targetTabId !== null) return answer(sitePage(targetTabId).then(() => ({ ok: true })), sendResponse);
+    }
     return undefined;
   });
+
+  globalThis.PBSourcesBg = Object.freeze({ infoOf, withPacks, sitePage });
 })();

@@ -8,7 +8,7 @@
 //   focused media, in the frame the pointer was last in.
 globalThis.PBHoverBg = (() => {
   "use strict";
-  const ID = "pb-hover", EVERYWHERE = ["https://*/*"], FILES = ["quick-hover-ui.js", "quick-hover.js"];
+  const ID = "pb-hover", DOCK_ID = "pb-universal-dock", EVERYWHERE = ["https://*/*"], FILES = ["quick-hover-ui.js", "quick-hover.js"];
   // The named sites that already load the control from the manifest (not a wildcard grant).
   const own = () => (chrome.runtime.getManifest().host_permissions || []).filter((h) => /^https:\/\/[a-z0-9.-]+\//i.test(h));
 
@@ -24,6 +24,15 @@ globalThis.PBHoverBg = (() => {
         await chrome.scripting.registerContentScripts([{ ...script, persistAcrossSessions: true }]).catch(() => chrome.scripting.registerContentScripts([script]));
       }
       if (!want && have.length) await chrome.scripting.unregisterContentScripts({ ids: [ID] });
+
+      // Universal top-layer Commons Suite dock on every arbitrary HTTPS website (top frame only).
+      const wantDock = s.universalDock !== false && s.hoverEverywhere && granted;
+      const haveDock = await chrome.scripting.getRegisteredContentScripts({ ids: [DOCK_ID] }).catch(() => []);
+      if (wantDock && !haveDock.length) {
+        const dockScript = { id: DOCK_ID, matches: EVERYWHERE, excludeMatches: own(), js: ["universal-dock.js"], allFrames: false, runAt: "document_idle" };
+        await chrome.scripting.registerContentScripts([{ ...dockScript, persistAcrossSessions: true }]).catch(() => chrome.scripting.registerContentScripts([dockScript]));
+      }
+      if (!wantDock && haveDock.length) await chrome.scripting.unregisterContentScripts({ ids: [DOCK_ID] });
     } catch (e) { console.warn("[cmmns] could not update the hover control's sites", e); }
   }
 

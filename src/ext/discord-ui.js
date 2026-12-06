@@ -847,9 +847,51 @@ button.icon-btn:hover { color: #f2ece0; border-color: #f2ece0; }
     body.append(list);
   }
 
+  function renderToolsTab(body) {
+    const box = el("div", "status-box");
+    box.append(
+      el("div", "status-line", "The Commons Suite & Gather -> Distill"),
+      el("div", "status-meta", "Open any Commons workbench or add this Discord channel to your investigation case.")
+    );
+    body.append(box);
+    const acts = el("div", "row");
+    acts.append(
+      makeBtn("Add Channel to Case", "btn primary", () => {
+        chrome.runtime.sendMessage({ type: "pb-universal-case-add" })
+          .then(() => PBQuickToast.show("Added Discord channel URL to investigation case.", { tone: "ok", stay: 5000 }))
+          .catch(() => {});
+      }),
+      makeBtn("Open Visual Media Workbench", "btn", () => {
+        chrome.runtime.sendMessage({ type: "pb-universal-open-workbench" }).catch(() => {});
+      })
+    );
+    body.append(acts);
+    const grid = el("div", "grid-checks");
+    const pages = [
+      ["sidepanel", "Side Panel"],
+      ["analyze.html", "Analyse & C2PA"],
+      ["convert.html", "Convert & Clean"],
+      ["collections.html", "Collections"],
+      ["boards.html", "Study Boards"],
+      ["sheets.html", "Proof Sheets"],
+      ["dashboard.html", "Feed Dashboard"],
+      ["history.html", "History & Trails"],
+      ["sites.html", "Site Directory"],
+      ["protection.html", "Source Protection"],
+      ["selfaudit.html", "Self-Audit"],
+      ["options.html", "Options"],
+    ];
+    for (const [page, lbl] of pages) {
+      grid.append(makeBtn(lbl, "btn", () => {
+        chrome.runtime.sendMessage({ type: "pb-open-ext-page", page }).catch(() => {});
+      }));
+    }
+    body.append(grid);
+  }
+
   function setOpen(nextOpen, tab = null) {
     open = !!nextOpen;
-    if (tab && ["channel", "server", "media"].includes(tab)) activeTab = tab;
+    if (tab && ["channel", "server", "media", "tools"].includes(tab)) activeTab = tab;
     if (open && activeTab === "server") scanChannelsNow();
     render();
     raiseHost();
@@ -913,7 +955,7 @@ button.icon-btn:hover { color: #f2ece0; border-color: #f2ece0; }
     head.append(hLeft, hRight);
 
     const tabs = el("div", "tabs");
-    for (const [id, lbl] of [["channel", "Channel"], ["server", "Entire Server"], ["media", `Media (${vis.media})`]]) {
+    for (const [id, lbl] of [["channel", "Channel"], ["server", "Entire Server"], ["media", `Media (${vis.media})`], ["tools", "Tools"]]) {
       const t = el("button", "tab" + (activeTab === id ? " on" : ""), lbl);
       t.type = "button";
       t.addEventListener("click", () => { activeTab = id; if (id === "server") scanChannelsNow(); render(); });
@@ -923,7 +965,8 @@ button.icon-btn:hover { color: #f2ece0; border-color: #f2ece0; }
     const body = el("div", "body");
     if (activeTab === "channel") renderChannelTab(body, ch, vis);
     else if (activeTab === "server") renderServerTab(body, ch);
-    else renderMediaTab(body);
+    else if (activeTab === "media") renderMediaTab(body);
+    else renderToolsTab(body);
 
     drawer.append(head, tabs, body);
     container.replaceChildren(drawer);

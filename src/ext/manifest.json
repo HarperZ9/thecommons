@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CMMNS",
-  "version": "3.14.1",
+  "version": "3.15.0",
   "description": "See the evidence behind social media replies: where accounts are based, coordination and fact-checks, each with its source.",
   "homepage_url": "https://github.com/HarperZ9/thecommons",
   "icons": {
@@ -195,6 +195,7 @@
         "likes-scroll.js",
         "likes-ui.js",
         "discord-ui.js",
+        "universal-dock.js",
         "track.js",
         "content.js"
       ],

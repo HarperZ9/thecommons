@@ -70,9 +70,10 @@ export const DEFAULTS = Object.freeze({
   // Source-protection mode (project-docs/SECURITY-REVIEW.md): off by default. While on, every
   // switch in PROTECTION_FORCES is held off, and the save page and Share clean behave as it says.
   protection: false,
-  // The hover Download control (src/ext/quick-hover.js): on by default; on every site once the user
-  // allows that access; never on the sites listed in hoverOffSites.
+  // The hover Download control (src/ext/quick-hover.js) and universal all-website Commons Suite dock
+  // (src/ext/universal-dock.js): on by default; on every site once the user allows that access.
   hoverDownload: true, hoverEverywhere: true, hoverOffSites: [],
+  universalDock: true, universalDockOffSites: [],
   // Engagement over time (src/core/engagement-series.js, project-docs/ENGAGEMENT-SERIES.md), none of
   // which makes a request: re-reading saved posts from the page's own data, on by default; the
   // reminder of due readings on the badge, off by default; the log of every post the page loaded,
@@ -159,6 +160,7 @@ export function normalizeSettings(raw) {
     mediaToRoot: bool(s.mediaToRoot, DEFAULTS.mediaToRoot),
     protection: bool(s.protection, DEFAULTS.protection),
     hoverDownload: bool(s.hoverDownload, DEFAULTS.hoverDownload), hoverEverywhere: bool(s.hoverEverywhere, DEFAULTS.hoverEverywhere), hoverOffSites: siteList(s.hoverOffSites),
+    universalDock: bool(s.universalDock, DEFAULTS.universalDock), universalDockOffSites: siteList(s.universalDockOffSites),
     trackSeries: bool(s.trackSeries, DEFAULTS.trackSeries), trackRemind: bool(s.trackRemind, DEFAULTS.trackRemind),
     seenLog: bool(s.seenLog, DEFAULTS.seenLog), seenDays: days(s.seenDays, DEFAULTS.seenDays, RETENTION.seenDays),
     threadCapture: bool(s.threadCapture, DEFAULTS.threadCapture), threadExpand: bool(s.threadExpand, DEFAULTS.threadExpand), threadCap: days(s.threadCap, DEFAULTS.threadCap, RETENTION.threadCap),

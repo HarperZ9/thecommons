@@ -196,7 +196,7 @@ globalThis.PBQuickBg = (() => {
     const want = new Set([
       "core.bundle.js", "guard.js", "settings.js", ...PAGE,
       "yt-reference.js", "yt-full.js", "quick-inline.js", "quick-hover-ui.js", "quick-hover.js",
-      "library.js", "library-ui.js", "likes.js", "likes-ui.js", "discord-ui.js",
+      "library.js", "library-ui.js", "likes.js", "likes-ui.js", "discord-ui.js", "universal-dock.js",
     ]);
     // Preserve exact manifest load order (including optional scroll scripts when present in this build).
     const ordered = mjs.filter((f) => want.has(f) || /-scroll\.js$/.test(f));
@@ -214,6 +214,178 @@ globalThis.PBQuickBg = (() => {
     const tabs = await chrome.tabs.query({ url: sites }).catch(() => []);
     const files = freshFiles();
     for (const t of tabs) chrome.scripting.executeScript({ target: { tabId: t.id }, files }).catch(() => {});
+    // Also attach universal-dock.js on already-open arbitrary HTTPS tabs when https://*/* is granted.
+    try {
+      const s = await settings();
+      const granted = await chrome.permissions.contains({ origins: ["https://*/*"] }).catch(() => false);
+      if (s.universalDock !== false && s.hoverEverywhere && granted) {
+        const seenIds = new Set(tabs.map((t) => t.id));
+        const allTabs = await chrome.tabs.query({ url: ["https://*/*"] }).catch(() => []);
+        for (const t of allTabs) {
+          if (seenIds.has(t.id) || !t.id) continue;
+          chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["universal-dock.js"] }).catch(() => {});
+        }
+      }
+    } catch { /* ignore */ }
+  }
+
+  const ALLOWED_EXT_PAGES = new Set([
+    "analyze.html", "boards.html", "collections.html", "convert.html", "dashboard.html",
+    "history.html", "learn.html", "options.html", "protection.html", "save.html",
+    "selfaudit.html", "sheets.html", "sites.html", "transparency.html",
+  ]);
+
+  async function scanTabMedia(tabId, scrollSteps = 0) {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["media-scan.js"] });
+    const [r] = await chrome.scripting.executeScript({
+      target: { tabId },
+      args: [Math.max(0, Math.min(24, Number(scrollSteps) || 0))],
+      func: (steps) => (steps > 0 && globalThis.PBMediaScan.scrollAndScan ? globalThis.PBMediaScan.scrollAndScan(steps) : globalThis.PBMediaScan.scan(null)),
+    });
+    return r && r.result;
+  }
+
+  async function inspectGatherTab(tabId) {
+    const target = await inject(tabId, 0);
+    const [r] = await chrome.scripting.executeScript({
+      target,
+      func: () => {
+        const rd = globalThis.PBPageCapture ? PBPageCapture.read({}) : null;
+        if (!rd || !rd.summary) return null;
+        const s = rd.summary;
+        const txt = String(s.text || "");
+        const words = txt.trim() ? txt.trim().split(/\s+/).length : 0;
+        const citations = new Set();
+        const equations = [];
+        const claims = [];
+        for (const u of s.links || []) if (/arxiv\.org|doi\.org|github\.com|huggingface\.co|zenodo\.org|paperswithcode|semanticscholar|openreview|\.pdf(?:$|[?#])/i.test(u)) citations.add(u);
+        for (const m of txt.matchAll(/arXiv:\d{4}\.\d{4,5}(?:v\d+)?/gi)) citations.add(m[0]);
+        for (const m of txt.matchAll(/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/g)) citations.add(`doi:${m[0]}`);
+        for (const m of txt.matchAll(/\$\$([^$]{2,200})\$\$|\$([^$\n]{3,120})\$/g)) equations.push((m[1] || m[2]).trim());
+        for (const line of txt.split(/\r?\n+/)) {
+          const clean = line.trim();
+          if (clean.length >= 24 && clean.length <= 260 && /\b(\d+(?:\.\d+)?x|\d+(?:\.\d+)?%|\d+\/\d+|\d+(?:\.\d+)?\s*(?:ms|fps|gb|mb|tb|ghz|mhz|tokens?\/s))\b/i.test(clean) && claims.length < 80) {
+            claims.push(clean);
+          }
+        }
+        return {
+          url: s.url,
+          host: s.host,
+          title: s.title || document.title || "",
+          canonical: s.canonical || s.url,
+          lang: s.lang || null,
+          textFrom: s.textFrom || "body",
+          words,
+          chars: txt.length,
+          textExcerpt: txt.slice(0, 20000),
+          headings: (s.structure && s.structure.headings ? s.structure.headings.length : 0),
+          codeBlocks: (s.structure && s.structure.codeBlocks ? s.structure.codeBlocks.length : 0),
+          tables: (s.structure && s.structure.tables ? s.structure.tables.length : 0),
+          feeds: (s.feeds || []).length,
+          dataIslands: (s.dataIslands || []).length,
+          mediaCount: (s.media || []).length,
+          citations: [...citations].sort().slice(0, 120),
+          equations: equations.slice(0, 60),
+          claims,
+          harrington_tri_channel: {
+            schema: "harrington-tri-channel/1",
+            channel_1_zone_spec: {
+              modality: "web_page_gather",
+              host: s.host,
+              text_from: s.textFrom || "body",
+              counts: { words, headings: (s.structure && s.structure.headings ? s.structure.headings.length : 0), code_blocks: (s.structure && s.structure.codeBlocks ? s.structure.codeBlocks.length : 0), tables: (s.structure && s.structure.tables ? s.structure.tables.length : 0), citations: citations.size, equations: equations.length, claims: claims.length, media: (s.media || []).length },
+              negative_invariants: ["no_navigation_or_footer_boilerplate", "no_dropped_canonical_url", "no_unattributed_claims"],
+            },
+            channel_2_ground_truth_anchor: { url: s.url, canonical: s.canonical || s.url, title: s.title || "" },
+            channel_3_executable_sketch_ready: true,
+          },
+          captured_utc: new Date().toISOString(),
+        };
+      },
+    });
+    return r && r.result;
+  }
+
+  async function saveGatherTab(tabId, { action = "study-bundle", study = true } = {}) {
+    const target = await inject(tabId, 0);
+    if (action === "study-bundle") {
+      const summary = await inspectGatherTab(tabId);
+      const [pageRes] = await chrome.scripting.executeScript({
+        target,
+        args: [study !== false],
+        func: (st) => PBQuickText.run("page", { study: st }),
+      });
+      if (summary) {
+        const hostSlug = String(summary.host || "web").replace(/^www\./, "").replace(/[^a-z0-9.-]+/gi, "-");
+        const slugTitle = String(summary.title || hostSlug).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "page";
+        const digestPayload = {
+          schema: "cmmns-web-study-digest/1",
+          ...summary,
+          workflow_hints: ["gather_distill", "civic_audit", "research_verify"],
+          deconstruct_ready: true,
+        };
+        const bytes = Array.from(new TextEncoder().encode(`${JSON.stringify(digestPayload, null, 2)}\n`));
+        await fromBytes({
+          bytes,
+          mime: "application/json",
+          filename: `${slugTitle}-study-digest.json`,
+          site: hostSlug,
+          study: study !== false,
+          noSaveAs: true,
+        }).catch(() => {});
+      }
+      return { ok: true, message: `Saved full page, media, sidecar, and Harrington Study bundle (${summary ? summary.words : 0} words).`, summary, page: pageRes && pageRes.result };
+    }
+    if (action === "manifest") {
+      const [mRes] = await chrome.scripting.executeScript({
+        target,
+        func: () => (globalThis.PBPageCapture ? PBPageCapture.exportManifest({}) : null),
+      });
+      const r = mRes && mRes.result;
+      return { ok: !!r, message: r ? `Exported ${r.filename}` : "Could not export manifest", result: r };
+    }
+    if (action === "capture") {
+      await chrome.scripting.executeScript({
+        target,
+        func: () => PBQuickSave.fromMenu({ capture: true, study: false }),
+      });
+      return { ok: true, message: "Started cryptographic custody capture on this page." };
+    }
+    const textAction = ["note", "card", "caption", "page"].includes(action) ? action : "page";
+    const [tRes] = await chrome.scripting.executeScript({
+      target,
+      args: [textAction, study !== false],
+      func: (act, st) => PBQuickText.run(act, { study: st }),
+    });
+    const out = tRes && tRes.result;
+    return { ok: !!(out && out.ok), message: (out && out.line) || `Completed ${textAction}`, result: out };
+  }
+
+  async function auditTabProvenance(tabId, tabUrl) {
+    const target = await inject(tabId, 0);
+    await chrome.scripting.executeScript({ target, files: ["generic-page.js"] });
+    const [r] = await chrome.scripting.executeScript({
+      target,
+      func: () => {
+        const blocks = globalThis.PBGenericPage ? PBGenericPage.blocks(document) : [];
+        const groups = globalThis.PBGenericPage ? PBGenericPage.groups(document) : [];
+        const found = { article: PB.pickArticle(blocks), comments: PB.pickComments(groups) };
+        const checks = PB.genericChecks(found);
+        const articleText = found.article && found.article.text ? found.article.text.slice(0, 12000) : String((document.body && document.body.innerText) || "").slice(0, 8000);
+        return { url: location.href, domain: PB.hostOf(location.href), title: document.title || "", text: checks, sampleText: articleText };
+      },
+    });
+    const page = (r && r.result) || { url: tabUrl || "", domain: PB.hostOf(tabUrl || ""), text: {}, sampleText: "" };
+    let site = null;
+    if (globalThis.PBSourcesBg) {
+      await PBSourcesBg.withPacks().catch(() => {});
+      site = PBSourcesBg.infoOf(page.domain, false);
+    }
+    let claims = [];
+    if (globalThis.PBClaimsBg && page.sampleText) {
+      claims = await PBClaimsBg.matchText(page.sampleText).catch(() => []);
+    }
+    return { domain: page.domain, url: page.url, title: page.title, site, text: page.text, claims: claims.slice(0, 25), audited_utc: new Date().toISOString() };
   }
 
   function onMessage(msg, sender, sendResponse) {
@@ -227,17 +399,94 @@ globalThis.PBQuickBg = (() => {
         .then((r) => sendResponse(r || { ok: true }), (e) => sendResponse({ error: e.message }));
       return true;
     }
+    if (msg.type === "pb-universal-dock-open" && msg.tabId != null) {
+      chrome.tabs.sendMessage(msg.tabId, { type: "pb-universal-toggle", open: true, tab: msg.tab || "download" })
+        .catch(async () => {
+          await chrome.scripting.executeScript({ target: { tabId: msg.tabId }, files: ["universal-dock.js"] });
+          return chrome.tabs.sendMessage(msg.tabId, { type: "pb-universal-toggle", open: true, tab: msg.tab || "download" });
+        })
+        .then((r) => sendResponse(r || { ok: true }), (e) => sendResponse({ error: e.message }));
+      return true;
+    }
     if (msg.type === "pb-wake-tab" && msg.tabId != null) {
       ensureFreshTab(msg.tabId).then(() => sendResponse({ ok: true }), (e) => sendResponse({ error: e.message }));
       return true;
     }
     if (msg.type === "pb-quick-page-study" && msg.tabId != null) {
-      inject(msg.tabId, 0)
-        .then((target) => chrome.scripting.executeScript({ target, func: () => PBQuickText.run("page", { study: true }).then(() => ({ ok: true })) }))
-        .then(() => sendResponse({ ok: true }), (e) => sendResponse({ error: e.message }));
+      saveGatherTab(msg.tabId, { action: "study-bundle", study: true })
+        .then((r) => sendResponse(r), (e) => sendResponse({ error: e.message }));
       return true;
     }
     if (!sender.tab) return false;
+    if (msg.type === "pb-universal-scan") {
+      scanTabMedia(sender.tab.id, msg.scrollSteps || 0)
+        .then((scan) => sendResponse({ ok: true, scan }), (e) => sendResponse({ ok: false, error: e.message }));
+      return true;
+    }
+    if (msg.type === "pb-universal-open-workbench") {
+      if (globalThis.PBSaveToDaylight) PBSaveToDaylight(sender.tab, null, null, 0).then((id) => sendResponse({ ok: true, id }), (e) => sendResponse({ error: e.message }));
+      else sendResponse({ error: "Save workbench unavailable" });
+      return true;
+    }
+    if (msg.type === "pb-universal-gather-inspect") {
+      inspectGatherTab(sender.tab.id)
+        .then((summary) => sendResponse({ ok: !!summary, summary }), (e) => sendResponse({ ok: false, error: e.message }));
+      return true;
+    }
+    if (msg.type === "pb-universal-gather-save") {
+      saveGatherTab(sender.tab.id, { action: msg.action || "study-bundle", study: msg.study !== false })
+        .then((r) => sendResponse(r), (e) => sendResponse({ ok: false, error: e.message }));
+      return true;
+    }
+    if (msg.type === "pb-universal-audit") {
+      auditTabProvenance(sender.tab.id, sender.tab.url)
+        .then((audit) => sendResponse({ ok: true, audit }), (e) => sendResponse({ ok: false, error: e.message }));
+      return true;
+    }
+    if (msg.type === "pb-universal-case-list") {
+      chrome.storage.local.get("caseInbox")
+        .then((g) => sendResponse({ ok: true, list: Array.isArray(g.caseInbox) ? g.caseInbox : [] }))
+        .catch((e) => sendResponse({ ok: false, error: e.message }));
+      return true;
+    }
+    if (msg.type === "pb-universal-case-add") {
+      chrome.storage.local.get("caseInbox")
+        .then(async (g) => {
+          const list = Array.isArray(g.caseInbox) ? g.caseInbox : [];
+          const url = sender.tab.url || "";
+          if (/^https?:\/\//i.test(url) && !list.some((x) => x && x.url === url)) {
+            list.push({ url, title: sender.tab.title ? String(sender.tab.title).slice(0, 300) : null, added: new Date().toISOString() });
+            await chrome.storage.local.set({ caseInbox: list.slice(-500) });
+          }
+          sendResponse({ ok: true, list });
+        })
+        .catch((e) => sendResponse({ ok: false, error: e.message }));
+      return true;
+    }
+    if (msg.type === "pb-open-ext-page") {
+      const page = String(msg.page || "");
+      if (page === "sidepanel" && chrome.sidePanel && sender.tab.windowId != null) {
+        chrome.sidePanel.open({ windowId: sender.tab.windowId }).then(() => sendResponse({ ok: true }), (e) => sendResponse({ error: e.message }));
+        return true;
+      }
+      if (!ALLOWED_EXT_PAGES.has(page)) { sendResponse({ error: "disallowed_extension_page" }); return false; }
+      const suffix = page === "selfaudit.html" ? `?tab=${sender.tab.id}` : page === "sites.html" ? `#${encodeURIComponent(PB.hostOf(sender.tab.url || "") || "")}` : "";
+      chrome.tabs.create({ url: chrome.runtime.getURL(page + suffix), index: (sender.tab.index || 0) + 1 })
+        .then(() => sendResponse({ ok: true }), (e) => sendResponse({ error: e.message }));
+      return true;
+    }
+    if (msg.type === "pb-universal-hide-site" && msg.host) {
+      const k = PB.SETTINGS_KEY;
+      chrome.storage.local.get(k)
+        .then(async (g) => {
+          const cur = PB.normalizeSettings(g[k]);
+          const next = PB.normalizeSettings({ ...cur, universalDockOffSites: [...(cur.universalDockOffSites || []), String(msg.host)] });
+          await chrome.storage.local.set({ [k]: next });
+          sendResponse({ ok: true });
+        })
+        .catch((e) => sendResponse({ error: e.message }));
+      return true;
+    }
     if (msg.type === "pb-qs-bytes") { fromBytes(msg).then(sendResponse, (e) => sendResponse({ error: e.message })); return true; }
     if (msg.type === "pb-qs-download") { download(msg).then(sendResponse, (e) => sendResponse({ error: e.message })); return true; }
     if (msg.type === "pb-qs-max-manifest-seq") { maxManifestSeq().then(sendResponse, () => sendResponse({ maxSeq: 0 })); return true; }
@@ -251,5 +500,5 @@ globalThis.PBQuickBg = (() => {
   if (chrome.contextMenus) chrome.contextMenus.onClicked.addListener((info, tab) => { onClick(info, tab); });
   if (chrome.downloads && chrome.downloads.onDeterminingFilename) chrome.downloads.onDeterminingFilename.addListener(onFilename);
   chrome.runtime.onMessage.addListener(onMessage);
-  return Object.freeze({ create, download, onClick, reference, inject, settings, freshFiles, ensureFreshTab });
+  return Object.freeze({ create, download, onClick, reference, inject, settings, freshFiles, ensureFreshTab, scanTabMedia, inspectGatherTab, saveGatherTab, auditTabProvenance });
 })();

@@ -18,6 +18,11 @@ export const ALLOWED_ACTIONS = Object.freeze([
   "discord_scan_server",
   "discord_archive_channel",
   "discord_archive_server",
+  "web_scan_media",
+  "web_download_all_media",
+  "web_capture_study",
+  "web_gather_distill",
+  "web_provenance_audit",
 ]);
 
 const ALLOWED_ACTION_SET = new Set(ALLOWED_ACTIONS);

@@ -89,7 +89,27 @@
     $("open-x-bookmarks").addEventListener("click", () => { chrome.tabs.create({ url: "https://x.com/i/bookmarks" }); window.close(); });
   }
 
-  // Universal Download All & Full-Page Study actions (available on every http/https page).
+  // Universal In-Page CMMNS Suite, Download All, Study, and Local MCP Relay controls (any webpage).
+  const dockBtn = $("open-universal-dock");
+  dockBtn.disabled = !isHttp;
+  if (isDiscord) dockBtn.hidden = true;
+  dockBtn.addEventListener("click", () => {
+    chrome.runtime.sendMessage({ type: "pb-universal-dock-open", tabId: tab.id, tab: "download" })
+      .then(() => window.close())
+      .catch((e) => console.error("[cmmns] could not open in-page CMMNS suite", e));
+  });
+  const uniRelayBtn = $("universal-relay-toggle");
+  if (isDiscord) uniRelayBtn.hidden = true;
+  const drawUniRelay = (st) => {
+    const on = !!(st && st.enabled);
+    uniRelayBtn.textContent = on ? (st.connected ? "Local MCP Relay Connected (Click to Disconnect)" : "Local MCP Relay On - Waiting for Server") : "Connect Local MCP Relay (127.0.0.1)";
+  };
+  chrome.runtime.sendMessage({ type: "pb-workstation-relay-status" }).then(drawUniRelay).catch(() => {});
+  uniRelayBtn.addEventListener("click", async () => {
+    const cur = await chrome.runtime.sendMessage({ type: "pb-workstation-relay-status" }).catch(() => ({ enabled: false }));
+    const next = await chrome.runtime.sendMessage({ type: "pb-workstation-relay-toggle", enable: !(cur && cur.enabled), userApproved: true }).catch(() => null);
+    drawUniRelay(next);
+  });
   $("media-save").disabled = !isHttp;
   $("media-save").addEventListener("click", () => chrome.runtime.sendMessage({ type: "pb-media-scan", tab }).then(() => window.close()).catch((e) => console.error("[cmmns] could not read the page's media", e)));
   $("page-save-study").disabled = !isHttp || protectedMode;

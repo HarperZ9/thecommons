@@ -499,8 +499,12 @@ export function createCmmnsRelay(options = {}) {
         }
 
         let dispatchResult;
+        const isBulkAction = /^(web_|discord_)/.test(action);
+        const cmdTimeout = Number.isFinite(body.timeout_ms)
+          ? Math.max(500, Math.min(60000, Math.trunc(body.timeout_ms)))
+          : (isBulkAction ? 25000 : 4000);
         try {
-          dispatchResult = await dispatchWsCommand({ action, targetUrl, params, context });
+          dispatchResult = await dispatchWsCommand({ action, targetUrl, params, context }, cmdTimeout);
         } catch (err) {
           const entry = await appendReceipt({
             verdict: "REFUSE", reason: err.message, action, target_origin: policy.origin,

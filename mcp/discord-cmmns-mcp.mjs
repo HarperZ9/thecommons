@@ -11,11 +11,13 @@
 // read-only Layer-0 artifact dissection via pipeline/auto-study-hook.mjs, local Chrome-extension
 // Discord archive ingestion, and deterministic SHA-256 receipts.
 
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { checkTargetOriginPolicy } from "../extension/workstation-bridge.js";
 import {
   buildMcpDispatchPlan,
   buildRoutingManifest,
@@ -251,6 +253,74 @@ export const MCP_TOOLS = Object.freeze([
         title: { type: "string", description: "Optional Study bundle title" },
       },
       required: ["package_dir", "out_dir"],
+    },
+  },
+  {
+    name: "cmmns_relay_status",
+    description: "Inspect live local Chrome loopback relay status (127.0.0.1:19989) and list all capture-ready non-sensitive browser tabs across any website",
+    inputSchema: {
+      type: "object",
+      properties: {
+        relay_url: { type: "string", description: "Loopback relay base URL (default: http://127.0.0.1:19989)" },
+      },
+    },
+  },
+  {
+    name: "cmmns_any_page_download_all",
+    description: "Scan or download all media (images, video, audio, PDFs, 3D/HDRI, datasets) on ANY non-sensitive website via your opted-in Chrome account relay (127.0.0.1)",
+    inputSchema: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "Target non-sensitive http/https webpage URL" },
+        scroll_steps: { type: "integer", description: "Optional auto-scroll re-scan steps (0..24, default 0)" },
+        categories: { type: "array", items: { type: "string" }, description: "Optional category allowlist (image, video, audio, document, model3d, dataset, gif)" },
+        max_items: { type: "integer", description: "Maximum files to download (1..250, default 100)" },
+        study: { type: "boolean", description: "Route downloads into Study folder (default true)" },
+        dry_run_scan_only: { type: "boolean", description: "When true, only scan and return items without downloading" },
+        relay_url: { type: "string", description: "Loopback relay base URL (default: http://127.0.0.1:19989)" },
+      },
+      required: ["url"],
+    },
+  },
+  {
+    name: "cmmns_any_page_gather_distill",
+    description: "Run live Commons -> Gather -> Distill capture on ANY non-sensitive webpage via Chrome relay, decomposing structure, citations, equations, claims, media, and sealing an optional local Study bundle",
+    inputSchema: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "Target non-sensitive http/https webpage URL" },
+        save_bundle: { type: "boolean", description: "Save full page + media + Study digest inside Chrome Downloads (default true)" },
+        out_dir: { type: "string", description: "Optional local directory to write and seal with processBundle + harrington-tri-channel/1" },
+        relay_url: { type: "string", description: "Loopback relay base URL (default: http://127.0.0.1:19989)" },
+      },
+      required: ["url"],
+    },
+  },
+  {
+    name: "cmmns_any_page_provenance_audit",
+    description: "Run local Commons provenance, site ownership, state links, rhetoric, persuasion, machine-writing, and offline 6 MB fact-check claims audit on ANY non-sensitive webpage via Chrome relay",
+    inputSchema: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "Target non-sensitive http/https webpage URL" },
+        relay_url: { type: "string", description: "Loopback relay base URL (default: http://127.0.0.1:19989)" },
+      },
+      required: ["url"],
+    },
+  },
+  {
+    name: "cmmns_run_gather_distill_pipeline",
+    description: "Run the deterministic Commons -> Gather -> Distill -> Study pipeline on any local capture directory or text payload, emitting 6 study axes, 7 bottleneck counters, harrington-tri-channel/1, and SHA-256 receipts (plus optional native BuildLang accelerator)",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bundle_dir: { type: "string", description: "Existing local capture directory to gather, distill, and seal" },
+        out_dir: { type: "string", description: "Output directory when distilling inline text or URL payload" },
+        title: { type: "string", description: "Title for the Study bundle" },
+        source_url: { type: "string", description: "Source URL for attribution" },
+        text: { type: "string", description: "Optional raw text payload to write into out_dir and distill" },
+        use_native_accelerator: { type: "boolean", description: "When true and CMMNS_NATIVE_DISTILL_BIN is configured, invoke native BuildLang distill probe" },
+      },
     },
   },
 ]);
@@ -1016,6 +1086,169 @@ export function createDiscordCmmnsMcpServer(options = {}) {
         timestamp_ms: ts,
       });
       return { ok: true, verdict: "ALLOW", result: imp, receipt };
+    }
+
+    if (name === "cmmns_relay_status") {
+      const relayBase = String(args.relay_url || liveConfig().relayUrl || "http://127.0.0.1:19989").replace(/\/+$/, "");
+      if (!isStrictLoopbackHttp(relayBase)) return refuse("non_loopback_relay_refused", "Relay URL must strictly use http://127.0.0.1:<port>");
+      const fetchImpl = options.fetchImpl || globalThis.fetch;
+      try {
+        const [stRes, tabsRes] = await Promise.all([
+          fetchImpl(`${relayBase}/status`),
+          fetchImpl(`${relayBase}/tabs`),
+        ]);
+        const status = await stRes.json();
+        const tabs = await tabsRes.json();
+        const out = { relay_url: relayBase, status, tabs: Array.isArray(tabs && tabs.tabs) ? tabs.tabs : [] };
+        const receipt = buildDiscordReceipt({
+          verdict: "ALLOW", reason: "relay_status_inspected", surface: "mcp", operation: name,
+          guild_id: "web", channel_id: "", input: { relay_url: relayBase }, output: { state: status.state, tabs_count: out.tabs.length }, timestamp_ms: ts,
+        });
+        return { ok: true, verdict: "ALLOW", result: out, receipt };
+      } catch (err) {
+        return refuse("relay_unreachable", `Could not reach local loopback relay at ${relayBase} (${err && err.message || err}). Run 'npm run discord:serve' and turn on MCP Relay in The Commons Suite.`);
+      }
+    }
+
+    if (name === "cmmns_any_page_download_all" || name === "cmmns_any_page_gather_distill" || name === "cmmns_any_page_provenance_audit") {
+      const targetUrl = String(args.url || "").trim();
+      const targetCheck = checkTargetOriginPolicy(targetUrl, args.context || {});
+      if (!targetCheck.ok) return refuse(targetCheck.reason, targetCheck.detail);
+      const relayBase = String(args.relay_url || liveConfig().relayUrl || "http://127.0.0.1:19989").replace(/\/+$/, "");
+      if (!isStrictLoopbackHttp(relayBase)) return refuse("non_loopback_relay_refused", "Relay URL must strictly use http://127.0.0.1:<port>");
+      const action = name === "cmmns_any_page_download_all"
+        ? (args.dry_run_scan_only ? "web_scan_media" : "web_download_all_media")
+        : name === "cmmns_any_page_gather_distill"
+          ? "web_gather_distill"
+          : "web_provenance_audit";
+      const fetchImpl = options.fetchImpl || globalThis.fetch;
+      let relayRes;
+      try {
+        const r = await fetchImpl(`${relayBase}/command`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action,
+            targetUrl,
+            approved: true,
+            params: {
+              scroll_steps: Number(args.scroll_steps) || 0,
+              categories: Array.isArray(args.categories) ? args.categories : null,
+              max_items: Number(args.max_items) || 100,
+              study: args.study !== false,
+              save_bundle: args.save_bundle !== false,
+              open_if_missing: args.open_if_missing !== false,
+            },
+          }),
+        });
+        relayRes = await r.json();
+        if (!r.ok || !relayRes.ok) {
+          return refuse(
+            relayRes.reason || `relay_http_${r.status}`,
+            relayRes.detail || "Enable Local MCP Relay (127.0.0.1:19989) in The Commons Suite dock and run 'npm run discord:serve'."
+          );
+        }
+      } catch (err) {
+        return refuse("relay_unreachable", `Could not reach local loopback relay at ${relayBase} (${err && err.message || err}).`);
+      }
+
+      let sealedBundle = null;
+      if (name === "cmmns_any_page_gather_distill" && args.out_dir) {
+        const outDir = String(args.out_dir);
+        mkdirSync(outDir, { recursive: true });
+        const detail = (relayRes.result && relayRes.result.detail) || relayRes.detail || {};
+        const summary = detail.summary || detail;
+        writeFileSync(path.join(outDir, "page-gather.json"), `${JSON.stringify(summary, null, 2)}\n`, "utf8");
+        const mdText = [
+          `# ${(summary && summary.title) || targetUrl}`,
+          `Source: ${targetUrl}`,
+          "",
+          String((summary && summary.textExcerpt) || ""),
+          "",
+          ...(Array.isArray(summary && summary.citations) ? ["## Citations", ...summary.citations.map((c) => `- ${c}`)] : []),
+        ].join("\n");
+        writeFileSync(path.join(outDir, "notes.md"), `${mdText}\n`, "utf8");
+        sealedBundle = processBundle(outDir, {
+          title: (summary && summary.title) || `Web Gather ${targetCheck.hostname}`,
+          sourceUrl: targetUrl,
+          license: "public-research",
+          intakeIso: args.intakeIso || new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+        });
+      }
+      const receipt = buildDiscordReceipt({
+        verdict: "ALLOW",
+        reason: `${action}_completed`,
+        surface: "mcp",
+        operation: name,
+        guild_id: "web",
+        channel_id: targetCheck.hostname,
+        input: { url: targetUrl, action },
+        output: { action, sealed: Boolean(sealedBundle && sealedBundle.ok) },
+        timestamp_ms: ts,
+      });
+      return { ok: true, verdict: "ALLOW", result: { action, target_url: targetUrl, relay: relayRes, sealed_bundle: sealedBundle }, receipt };
+    }
+
+    if (name === "cmmns_run_gather_distill_pipeline") {
+      let targetDir = String(args.bundle_dir || "").trim();
+      const sourceUrl = String(args.source_url || "https://example.org/study");
+      const title = String(args.title || (targetDir ? `Gather Distill ${path.basename(targetDir)}` : "Gather Distill Study"));
+      if (!targetDir) {
+        if (!args.out_dir || !args.text) {
+          return refuse("missing_pipeline_input", "Provide either bundle_dir (existing directory) or both out_dir and text");
+        }
+        const policy = checkPublicResearchPolicy({ title }, String(args.text));
+        if (!policy.ok) return refuse(policy.reason, policy.detail);
+        targetDir = String(args.out_dir);
+        mkdirSync(targetDir, { recursive: true });
+        writeFileSync(path.join(targetDir, "notes.md"), `# ${title}\nSource: ${sourceUrl}\n\n${String(args.text)}\n`, "utf8");
+      }
+      if (!existsSync(targetDir)) return refuse("missing_bundle_dir", `Directory not found: ${targetDir}`);
+      const bundleRes = processBundle(targetDir, {
+        title,
+        sourceUrl,
+        license: "public-research",
+        intakeIso: args.intakeIso || new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+      });
+      if (!bundleRes.ok) return refuse(bundleRes.reason || "pipeline_refused", "Gather -> Distill bundle refused by public-research policy");
+
+      let nativeAccelerator = { invoked: false, configured: false };
+      const nativeBin = String(options.nativeDistillBin || process.env.CMMNS_NATIVE_DISTILL_BIN || "").trim();
+      if (args.use_native_accelerator !== false && nativeBin && existsSync(nativeBin)) {
+        nativeAccelerator.configured = true;
+        try {
+          const out = execFileSync(nativeBin, ["--version"], { encoding: "utf8", timeout: 4000, windowsHide: true });
+          nativeAccelerator = { invoked: true, configured: true, binary: path.basename(nativeBin), probe_output: String(out || "").trim().slice(0, 240) };
+        } catch (err) {
+          nativeAccelerator = { invoked: false, configured: true, binary: path.basename(nativeBin), note: String(err && err.message || "probe_skipped").slice(0, 180) };
+        }
+      }
+      const receipt = buildDiscordReceipt({
+        verdict: "ALLOW",
+        reason: "gather_distill_pipeline_sealed",
+        surface: "mcp",
+        operation: name,
+        guild_id: "pipeline",
+        channel_id: "",
+        input: { bundle_dir: targetDir, title },
+        output: {
+          study_receipt_sha256: bundleRes.study.receipt_sha256,
+          mcp_dispatch_sha256: bundleRes.mcpDispatch.dispatch_sha256,
+          native_invoked: nativeAccelerator.invoked,
+        },
+        timestamp_ms: ts,
+      });
+      return {
+        ok: true,
+        verdict: "ALLOW",
+        result: {
+          bundle_dir: targetDir,
+          study: bundleRes.study,
+          mcp_dispatch: bundleRes.mcpDispatch,
+          native_accelerator: nativeAccelerator,
+        },
+        receipt,
+      };
     }
 
     if (name === "discord_list_bot_guilds") {

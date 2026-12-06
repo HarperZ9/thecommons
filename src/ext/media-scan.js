@@ -72,7 +72,7 @@ globalThis.PBMediaScan = globalThis.PBMediaScan || (() => {
     } catch { return raw; }
   }
 
-  function imageRow(img) {
+  function imageRow(img, replaced) {
     const pic = img.parentElement && img.parentElement.tagName === "PICTURE" ? img.parentElement : null;
     const srcsets = [
       img.getAttribute("data-srcset"),
@@ -87,10 +87,17 @@ globalThis.PBMediaScan = globalThis.PBMediaScan || (() => {
     const lazy = img.getAttribute("data-original") || img.getAttribute("data-zoom-image") || img.getAttribute("data-large-file") || img.getAttribute("data-full-src") || img.getAttribute("data-full") || img.getAttribute("data-highres") || img.getAttribute("data-lazy-src") || img.getAttribute("data-src") || img.getAttribute("data-image");
     const linkWrap = img.closest("a[href]");
     const wrappedFull = linkWrap && /\.(png|jpe?g|webp|avif|gif|hdr|exr|svg)(?:$|[?#])/i.test(linkWrap.href) ? linkWrap.href : null;
-    const url = upgradeUrl(abs(wrappedFull || best.url || lazy || img.currentSrc || img.src));
+    const upgraded = wrappedFull || best.url || lazy;
+    const url = upgradeUrl(abs(upgraded || img.currentSrc || img.src));
     if (!okUrl(url) || url.startsWith("blob:")) return null;
-    const w = best.widthHint || img.naturalWidth || img.width || null;
-    const h = img.naturalHeight || img.height || null;
+    if (upgraded && replaced) {
+      for (const low of [img.currentSrc, img.src]) {
+        const lowAbs = abs(low);
+        if (lowAbs && lowAbs !== url) replaced.add(lowAbs);
+      }
+    }
+    const w = Math.max(best.widthHint || 0, img.naturalWidth || 0, img.width || 0) || null;
+    const h = Math.max(img.naturalHeight || 0, img.height || 0) || null;
     const cat = classify(url);
     return { kind: cat === "gif" ? "gif" : "image", category: cat, url, width: w, height: h, alt: img.alt || null, protected: null, streams: [], source: wrappedFull ? "linked-full" : best.url ? "srcset-max" : lazy ? "lazy-attr" : "img" };
   }
@@ -151,7 +158,7 @@ globalThis.PBMediaScan = globalThis.PBMediaScan || (() => {
   }
 
   function scan(target) {
-    const net = loaded(), rows = [], seen = new Set();
+    const net = loaded(), rows = [], seen = new Set(), replaced = new Set();
     const stemKey = (u) => { try { const x = new URL(u); return `${x.origin}${x.pathname.replace(/-\d{2,4}x\d{2,4}(?=\.[a-z0-9]+$)/i, "")}`.toLowerCase(); } catch { return u; } };
     const add = (r) => {
       if (!r) return;
@@ -166,7 +173,7 @@ globalThis.PBMediaScan = globalThis.PBMediaScan || (() => {
 
     walkRoots(document, (root) => {
       for (const el of root.querySelectorAll("video, audio")) add(mediaRow(el, net));
-      for (const img of root.querySelectorAll("img")) add(imageRow(img));
+      for (const img of root.querySelectorAll("img")) add(imageRow(img, replaced));
       for (const a of root.querySelectorAll("a[href]")) {
         const u = upgradeUrl(abs(a.getAttribute("href")));
         if (!u || !/^https?:/i.test(u) || !(a.hasAttribute("download") || DIRECT_MEDIA.test(u))) continue;
@@ -188,6 +195,7 @@ globalThis.PBMediaScan = globalThis.PBMediaScan || (() => {
 
     scanMetaAndIslands(add);
     for (const fu of net.files) {
+      if (replaced.has(fu)) continue;
       const cat = classify(fu);
       add({ kind: cat === "video" || cat === "audio" || cat === "gif" ? cat : cat === "image" ? "image" : "file", category: cat, url: fu, width: null, height: null, alt: null, protected: null, streams: [], source: "resource-timing" });
     }

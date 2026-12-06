@@ -48,6 +48,7 @@
   const manifestChunkLabel = numRow("Likes per manifest part", "500 by default, at most 50000. Each part gets a unique manifest-*.jsonl filename.", "likesManifestChunk", PB.RETENTION.likesManifestChunk, s.likesManifestChunk);
   document.getElementById("downloads").append(label,
     switchRow("Save straight into Downloads", "Off by default. On, files go into Downloads itself, with no folder for CMMNS or for each site.", s.mediaToRoot, (on) => save({ mediaToRoot: on })),
+    switchRow("Show the in-page CMMNS Suite dock on every website", "On by default. Places a compact top-layer CMMNS dock in the bottom-right corner of every page for Download All, Gather -> Distill, provenance checks, and the full workbench suite.", s.universalDock, (on) => save({ universalDock: on })),
     switchRow("Download control on pictures and videos", "On by default. Rest the pointer on a picture, GIF or video for a moment and a Download button shows in its corner, even where the site blocks right-click.", s.hoverDownload, (on) => save({ hoverDownload: on })),
     everywhere, el("p", { class: "hint" }, "Sites where the control never shows:"), offList,
     switchRow("Download button on X, Reddit, and Discord posts", "On by default. One click saves every picture and video in the post, and enables the in-app Download All bars.", s.mediaButtons, (on) => save({ mediaButtons: on })),

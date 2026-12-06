@@ -104,7 +104,7 @@ test("MCP server boots lazily without a token, exposes 9 schema-valid tools, and
   assert.deepEqual(ping.result, {});
 
   const listRes = await server.handleJsonRpc({ jsonrpc: "2.0", id: 3, method: "tools/list" });
-  assert.equal(listRes.result.tools.length, 11);
+  assert.equal(listRes.result.tools.length, 16);
   for (const t of listRes.result.tools) {
     assert.equal(t.inputSchema && t.inputSchema.type, "object", `${t.name} must expose JSON Schema inputSchema`);
   }
@@ -384,6 +384,56 @@ test("Member-server bulk archiving dispatches via opt-in 127.0.0.1 account relay
     assert.equal(imp.result.attachments_count, 2);
     assert.equal(verifyBundleSeals(outDir).ok, true);
     assert.equal(verifyDiscordReceipt(imp.receipt).ok, true);
+
+    // 3. Universal all-website relay & Commons -> Gather -> Distill MCP tools
+    const statusRes = await server.callTool("cmmns_relay_status", {});
+    assert.equal(statusRes.ok, true);
+    assert.equal(statusRes.result.status.state, "ready");
+    assert.equal(verifyDiscordReceipt(statusRes.receipt).ok, true);
+
+    // Fail-closed sensitive-origin refusal on login/payment URLs
+    const sensitiveRefused = await server.callTool("cmmns_any_page_download_all", { url: "https://login.example.org/oauth2/authorize" });
+    assert.equal(sensitiveRefused.ok, false);
+    assert.equal(sensitiveRefused.reason, "sensitive_origin_refused");
+
+    // Non-loopback relay override refused fail-closed
+    const badWebRelay = await server.callTool("cmmns_any_page_provenance_audit", { url: "https://research.example.org/post", relay_url: "http://evil.example:19989" });
+    assert.equal(badWebRelay.ok, false);
+    assert.equal(badWebRelay.reason, "non_loopback_relay_refused");
+
+    // Universal any-page Download All + Gather -> Distill + Provenance Audit via loopback relay
+    const webDl = await server.callTool("cmmns_any_page_download_all", { url: "https://research.example.org/paper", dry_run_scan_only: true });
+    assert.equal(webDl.ok, true);
+    assert.equal(webDl.result.action, "web_scan_media");
+
+    const gatherOut = path.join(tmp, "web-gather-sealed");
+    const webGather = await server.callTool("cmmns_any_page_gather_distill", {
+      url: "https://research.example.org/paper",
+      out_dir: gatherOut,
+      intakeIso: "2026-12-06T01:30:00Z",
+    });
+    assert.equal(webGather.ok, true);
+    assert.equal(webGather.result.action, "web_gather_distill");
+    assert.equal(webGather.result.sealed_bundle.ok, true);
+    assert.equal(verifyBundleSeals(gatherOut).ok, true);
+
+    const webAudit = await server.callTool("cmmns_any_page_provenance_audit", { url: "https://research.example.org/paper" });
+    assert.equal(webAudit.ok, true);
+    assert.equal(webAudit.result.action, "web_provenance_audit");
+
+    // Offline deterministic Commons -> Gather -> Distill pipeline tool
+    const pipeOut = path.join(tmp, "pipeline-study");
+    const pipeRes = await server.callTool("cmmns_run_gather_distill_pipeline", {
+      out_dir: pipeOut,
+      title: "Universal Pipeline Study",
+      source_url: "https://research.example.org/paper",
+      text: "Claim: BuildLang shader kernel delivers 14.8x throughput on arXiv:2612.04421.\n$R = F_0 + (1 - F_0)(1 - \\cos\\theta)^5$",
+      use_native_accelerator: false,
+      intakeIso: "2026-12-06T01:31:00Z",
+    });
+    assert.equal(pipeRes.ok, true);
+    assert.equal(verifyBundleSeals(pipeOut).ok, true);
+    assert.equal(verifyDiscordReceipt(pipeRes.receipt).ok, true);
   } finally {
     if (ws) try { ws.close(); } catch { /* ignore */ }
     await relay.stop();

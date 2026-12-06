@@ -43,9 +43,9 @@ fn run_self_test() -> i64 ~ Console + Clock {
         return 1;
     }
 
-    // 2. Verify intake policy + planted failing controls
+    // 2. Verify intake pacing, completeness, DAG cycle & drive-floor controls
     let in_ok: IntakeReport = intake_run_check(0);
-    if in_ok.accepted_empirical != 2 || in_ok.quarantined_ds08 != 1 || in_ok.halted_drm_paywall != 1
+    if in_ok.accepted_empirical != 2 || in_ok.quarantined_ds08 != 1 || in_ok.throttled_pacing != 1
         || in_ok.dag_cycle_code != -701 || in_ok.target_drive_code != 72
     {
         println!("FAIL intake_policy_normal");
@@ -146,8 +146,8 @@ fn main() ~ Console + Environment + FileSystem + Clock + Process {
     if cmd == "intake" {
         let rep: IntakeReport = intake_run_check(0);
         println!(
-            "{{\"ok\":true,\"accepted\":{},\"quarantined_ds08\":{},\"halted_drm_paywall\":{},\"rejected_incomplete\":{},\"dag_cycle_code\":{},\"target_drive_ascii\":{}}}",
-            rep.accepted_empirical, rep.quarantined_ds08, rep.halted_drm_paywall,
+            "{{\"ok\":true,\"accepted\":{},\"quarantined_ds08\":{},\"throttled_pacing\":{},\"rejected_incomplete\":{},\"dag_cycle_code\":{},\"target_drive_ascii\":{}}}",
+            rep.accepted_empirical, rep.quarantined_ds08, rep.throttled_pacing,
             rep.rejected_incomplete, rep.dag_cycle_code, rep.target_drive_code
         );
         process_exit(0);

@@ -1,0 +1,276 @@
+// SPDX-FileCopyrightText: 2026 Zain Dana Harper and the CMMNS contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// Commons Engine Module: Universal Recursive Gather -> Distill -> Block-Dedup -> Harrington Tri-Channel
+// Clean-Room Synthesis Pipeline (Local Folders, Unreal/Plugin/Web Asset Libraries, Media, and Unencrypted Binaries).
+// Enforces fail-closed refusal on encrypted or DRM-protected files and never bypasses copy protection.
+
+use std::crypto::*;
+use std::text_scan::*;
+use std::receipt::*;
+use decompose::*;
+
+struct SynthWalkState {
+    files_studied: i64,
+    total_bytes: i64,
+    total_urls: i64,
+    total_units: i64,
+    total_nested_streams: i64,
+    encrypted_refused: i64,
+    secrets_flagged: i64,
+    debuild_candidates: i64,
+    dedup_blocks_total: i64,
+    dedup_blocks_dup: i64,
+    dedup_saved_bytes: i64,
+    primary_set: bool,
+    primary_format: str,
+    primary_sha: str,
+    primary_detail: str,
+    primary_bottleneck: str,
+    primary_entropy: i64,
+    primary_bytes: i64,
+    primary_units: i64,
+    primary_width: i64,
+    primary_height: i64,
+    primary_dur: i64,
+    primary_sampled: i64,
+}
+
+fn synth_skip_dir(name: str) -> bool {
+    name == ".git" || name == "node_modules" || name == "target" || name == ".venv"
+        || name == "__pycache__" || name == "dist" || name == ".cache"
+}
+
+/// Cross-file SREP-style 4 KB content-addressed block deduplication tracker (lossless dedup metrics).
+fn synth_account_dedup_blocks(path: str, file_sz: i64, seen_hashes: &mut Vec<u64>, st: &mut SynthWalkState) ~ FileSystem {
+    let lim: i64 = if file_sz > 262144 { 262144 } else if file_sz > 0 { file_sz } else { 0 };
+    if lim < 4096 { return; }
+    let data: Vec<u8> = read_file_at(path, 0, lim);
+    let mut off: usize = 0;
+    while off + 4096 <= data.len() {
+        let mut blk: Vec<u8> = Vec::new();
+        let mut k: usize = 0;
+        while k < 4096 {
+            blk.push(data[off + k]);
+            k = k + 1;
+        }
+        let h: u64 = crypto_fnv1a64_bytes(&blk);
+        st.dedup_blocks_total = st.dedup_blocks_total + 1;
+        let mut found: bool = false;
+        let mut s: usize = 0;
+        while s < seen_hashes.len() {
+            if seen_hashes[s] == h { found = true; break; }
+            s = s + 1;
+        }
+        if found {
+            st.dedup_blocks_dup = st.dedup_blocks_dup + 1;
+            st.dedup_saved_bytes = st.dedup_saved_bytes + 4096;
+        } else if seen_hashes.len() < 4096 {
+            seen_hashes.push(h);
+        }
+        off = off + 4096;
+    }
+}
+
+fn synth_walk_recursive(
+    root: str,
+    depth: i64,
+    max_files: i64,
+    st: &mut SynthWalkState,
+    seen_blocks: &mut Vec<u64>,
+    leaves: &mut Vec<str>,
+    items_jsonl: &mut str,
+) ~ FileSystem {
+    if depth > 6 || st.files_studied >= max_files { return; }
+    let entries: Vec<str> = list_dir(root);
+    let mut i: usize = 0;
+    while i < entries.len() && st.files_studied < max_files {
+        let name: str = entries[i];
+        let full: str = root + "/" + name;
+        if is_dir(full) {
+            if !synth_skip_dir(name) {
+                synth_walk_recursive(full, depth + 1, max_files, st, seen_blocks, leaves, items_jsonl);
+            }
+        } else {
+            let a: DeepAnatomy = decompose_file_deep(full);
+            if a.ok {
+                st.files_studied = st.files_studied + 1;
+                st.total_bytes = st.total_bytes + a.total_bytes;
+                st.total_urls = st.total_urls + a.sub_assets_or_links;
+                st.total_units = st.total_units + a.structural_units;
+                st.total_nested_streams = st.total_nested_streams + a.nested_streams;
+                if a.encrypted_or_drm { st.encrypted_refused = st.encrypted_refused + 1; }
+                if a.secret_flagged { st.secrets_flagged = st.secrets_flagged + 1; }
+                if a.debuild_handoff.starts_with("buildc debuild") {
+                    st.debuild_candidates = st.debuild_candidates + 1;
+                }
+                if !a.encrypted_or_drm {
+                    synth_account_dedup_blocks(full, a.total_bytes, seen_blocks, st);
+                }
+                leaves.push(a.sha256);
+                let row_j: str = decompose_anatomy_to_json(&a);
+                if !st.primary_set {
+                    st.primary_set = true;
+                    st.primary_format = a.format;
+                    st.primary_sha = a.sha256;
+                    st.primary_detail = a.detail_summary;
+                    st.primary_bottleneck = a.bottleneck;
+                    st.primary_entropy = a.entropy_milli_bits;
+                    st.primary_bytes = a.total_bytes;
+                    st.primary_units = a.structural_units;
+                    st.primary_width = a.width;
+                    st.primary_height = a.height;
+                    st.primary_dur = a.duration_ms;
+                    st.primary_sampled = a.sampled_bytes;
+                }
+                *items_jsonl = *items_jsonl + row_j + "\n";
+            }
+        }
+        i = i + 1;
+    }
+}
+
+/// Emit a clean, compilable BuildLang verification sketch pinned to measured ground-truth invariants.
+fn synth_emit_clean_sketch_bld(st: &SynthWalkState, merkle_root: str) -> str {
+    let card: i64 = if st.primary_sampled > 0 { st.primary_sampled } else { 1 };
+    let mut s: str = "// Auto-synthesized by commons-engine (harrington-tri-channel/1 Channel 3)\n";
+    s = s + "// Clean-room deterministic verification sketch pinned to measured Layer-0 byte invariants.\n";
+    s = s + format!("// Format: {} | Anchor SHA-256: {} | Merkle: {}\n", st.primary_format, st.primary_sha, merkle_root);
+    s = s + format!("// Ceiling-Surpass Target: {}\n", st.primary_bottleneck);
+    s = s + format!("// Cross-File 4KB Block Dedup Saved: {} bytes across {} blocks ({} nested streams)\n\n", st.dedup_saved_bytes, st.dedup_blocks_total, st.total_nested_streams);
+    s = s + "fn verify_invariants(bytes: i64, entropy_mbits: i64, units: i64, card: i64, drm_refused: i64) -> i64 {\n";
+    s = s + "    if drm_refused > 0 { return -401; }\n";
+    s = s + "    if card <= 0 || bytes < 0 || entropy_mbits < 0 || entropy_mbits > 8000 { return -1; }\n";
+    s = s + "    if units < 0 { return -2; }\n";
+    s = s + "    0\n";
+    s = s + "}\n\n";
+    s = s + "fn main() ~ Console {\n";
+    s = s + format!("    let rc: i64 = verify_invariants({}, {}, {}, {}, {});\n", st.primary_bytes, st.primary_entropy, st.primary_units, card, st.encrypted_refused);
+    s = s + format!("    let dims_ok: bool = {} >= 0 && {} >= 0 && {} >= 0;\n", st.primary_width, st.primary_height, st.primary_dur);
+    s = s + "    if rc == 0 && dims_ok {\n";
+    s = s + format!("        println!(\"PASS_SYNTHESIS format={} bytes={} entropy_mbits={} units={} dedup_saved={}\");\n", st.primary_format, st.primary_bytes, st.primary_entropy, st.primary_units, st.dedup_saved_bytes);
+    s = s + "    } else {\n";
+    s = s + "        println!(\"FAIL_SYNTHESIS\");\n";
+    s = s + "    }\n";
+    s = s + "}\n";
+    s
+}
+
+/// Run full Recursive Gather -> Distill -> Study -> Block-Dedup -> Synthesize on any file or folder/library.
+fn synth_study_target(target: str, out_dir: str, max_files: i64) -> str ~ FileSystem + Clock {
+    let t0: i64 = clock_ms();
+    let mut leaves: Vec<str> = Vec::new();
+    let mut seen_blocks: Vec<u64> = Vec::new();
+    let mut items_jsonl: str = "";
+    let mut st = SynthWalkState {
+        files_studied: 0, total_bytes: 0, total_urls: 0, total_units: 0,
+        total_nested_streams: 0, encrypted_refused: 0, secrets_flagged: 0,
+        debuild_candidates: 0, dedup_blocks_total: 0, dedup_blocks_dup: 0,
+        dedup_saved_bytes: 0, primary_set: false, primary_format: "dir",
+        primary_sha: "", primary_detail: "", primary_bottleneck: "none",
+        primary_entropy: 0, primary_bytes: 0, primary_units: 0,
+        primary_width: 0, primary_height: 0, primary_dur: 0, primary_sampled: 0,
+    };
+
+    if is_dir(target) {
+        synth_walk_recursive(target, 0, max_files, &mut st, &mut seen_blocks, &mut leaves, &mut items_jsonl);
+    } else if file_exists(target) {
+        let a: DeepAnatomy = decompose_file_deep(target);
+        if a.ok {
+            st.files_studied = 1;
+            st.total_bytes = a.total_bytes;
+            st.total_urls = a.sub_assets_or_links;
+            st.total_units = a.structural_units;
+            st.total_nested_streams = a.nested_streams;
+            if a.encrypted_or_drm { st.encrypted_refused = 1; }
+            if a.secret_flagged { st.secrets_flagged = 1; }
+            if a.debuild_handoff.starts_with("buildc debuild") { st.debuild_candidates = 1; }
+            if !a.encrypted_or_drm {
+                synth_account_dedup_blocks(target, a.total_bytes, &mut seen_blocks, &mut st);
+            }
+            leaves.push(a.sha256);
+            items_jsonl = decompose_anatomy_to_json(&a) + "\n";
+            st.primary_set = true;
+            st.primary_format = a.format;
+            st.primary_sha = a.sha256;
+            st.primary_detail = a.detail_summary;
+            st.primary_bottleneck = a.bottleneck;
+            st.primary_entropy = a.entropy_milli_bits;
+            st.primary_bytes = a.total_bytes;
+            st.primary_units = a.structural_units;
+            st.primary_width = a.width;
+            st.primary_height = a.height;
+            st.primary_dur = a.duration_ms;
+            st.primary_sampled = a.sampled_bytes;
+        }
+    } else {
+        return format!("{{\"ok\":false,\"error\":\"target_not_found\",\"target\":\"{}\"}}", ts_json_escape_scrubbed(target, 220));
+    }
+
+    let root: str = crypto_merkle_root_hex(&leaves);
+    let sketch: str = synth_emit_clean_sketch_bld(&st, root);
+    let sketch_sha: str = crypto_sha256_hex_str(sketch);
+    let dedup_bps: i64 = if st.dedup_blocks_total > 0 { (st.dedup_blocks_dup * 10000) / st.dedup_blocks_total } else { 0 };
+    let tri_json: str = format!(
+        "{{\"schema\":\"harrington-tri-channel/1\",\"target\":\"{}\",\"files_studied\":{},\"total_bytes\":{},\"total_structural_units\":{},\"total_nested_streams\":{},\"encrypted_or_drm_refused\":{},\"debuild_candidates\":{},\"dedup_blocks\":{},\"dedup_saved_bytes\":{},\"dedup_ratio_bps\":{},\"total_extracted_urls\":{},\"channel1_zone_and_negative_spec\":{{\"header_and_metadata_format\":\"{}\",\"detail\":\"{}\",\"entropy_milli_bits\":{},\"negative_invariants\":[\"executed==false\",\"encrypted_or_drm==false\",\"secret_flagged==false\",\"domain_cardinality>0\"]}},\"channel2_ground_truth_anchor\":{{\"primary_sha256\":\"{}\",\"merkle_root\":\"{}\"}},\"channel3_executable_sketch\":{{\"filename\":\"SYNTHESIS_SKETCH.bld\",\"sha256\":\"{}\",\"ceiling_surpass_target\":\"{}\"}}}}",
+        ts_json_escape_scrubbed(target, 220),
+        st.files_studied,
+        st.total_bytes,
+        st.total_units,
+        st.total_nested_streams,
+        st.encrypted_refused,
+        st.debuild_candidates,
+        st.dedup_blocks_total,
+        st.dedup_saved_bytes,
+        dedup_bps,
+        st.total_urls,
+        st.primary_format,
+        ts_json_escape_scrubbed(st.primary_detail, 220),
+        st.primary_entropy,
+        st.primary_sha,
+        root,
+        sketch_sha,
+        st.primary_bottleneck
+    );
+    let verdict: str = if st.encrypted_refused > 0 { "REFUSE_ENCRYPTED_OR_DRM" } else { "PASS" };
+    let body: str = receipt_canonical_body("commons-engine", "thecommons", "study-synthesize", verdict, st.primary_sha, root, time_unix());
+    let seal: str = crypto_sha256_hex_str(body);
+
+    let mut bundle_written: bool = false;
+    if out_dir != "" {
+        let _mk: bool = create_dir_all(out_dir);
+        let _w1: bool = write_file(out_dir + "/STUDY_ANATOMY.jsonl", items_jsonl);
+        let _w2: bool = write_file(out_dir + "/HARRINGTON_TRI_CHANNEL.json", tri_json);
+        let _w3: bool = write_file(out_dir + "/SYNTHESIS_SKETCH.bld", sketch);
+        let _w4: bool = write_file(out_dir + "/RECEIPT.json", receipt_envelope_json(body, seal));
+        bundle_written = true;
+    }
+
+    let dt: i64 = clock_ms() - t0;
+    format!(
+        "{{\"ok\":{},\"verdict\":\"{}\",\"schema\":\"commons-study-synth/1\",\"target\":\"{}\",\"files_studied\":{},\"total_bytes\":{},\"total_units\":{},\"nested_streams\":{},\"encrypted_or_drm_refused\":{},\"debuild_candidates\":{},\"dedup_blocks\":{},\"dedup_saved_bytes\":{},\"dedup_ratio_bps\":{},\"extracted_urls\":{},\"secrets_flagged\":{},\"primary_format\":\"{}\",\"primary_entropy_mbits\":{},\"primary_detail\":\"{}\",\"bottleneck\":\"{}\",\"merkle_root\":\"{}\",\"sketch_sha256\":\"{}\",\"receipt_sha256\":\"{}\",\"bundle_written\":{},\"elapsed_ms\":{}}}",
+        if st.encrypted_refused == 0 { "true" } else { "false" },
+        verdict,
+        ts_json_escape_scrubbed(target, 220),
+        st.files_studied,
+        st.total_bytes,
+        st.total_units,
+        st.total_nested_streams,
+        st.encrypted_refused,
+        st.debuild_candidates,
+        st.dedup_blocks_total,
+        st.dedup_saved_bytes,
+        dedup_bps,
+        st.total_urls,
+        st.secrets_flagged,
+        st.primary_format,
+        st.primary_entropy,
+        ts_json_escape_scrubbed(st.primary_detail, 220),
+        st.primary_bottleneck,
+        root,
+        sketch_sha,
+        seal,
+        if bundle_written { "true" } else { "false" },
+        dt
+    )
+}

@@ -15,14 +15,18 @@ mod intake;
 mod distill;
 mod gather;
 mod query;
+mod decompose;
+mod synthesize;
 
 fn print_help() ~ Console {
-    println!("commons-engine 3.15.0 (BuildLang unified Commons -> Gather -> Distill engine)");
+    println!("commons-engine 3.16.0 (BuildLang unified Commons -> Gather -> Distill -> Study -> Synthesize engine)");
     println!("Usage:");
+    println!("  commons-engine study <file_or_dir> [out_dir] [max]   Deep bit/byte decompose ANY media/format + emit harrington-tri-channel/1 bundle");
+    println!("  commons-engine synthesize <file_or_dir> [out_dir]    Alias for study: gather + deep decompose + clean-room .bld synthesis");
     println!("  commons-engine gather <dir> [out.jsonl] [max_files]  Walk directory, sniff Layer-0, classify 10 domains, seal Merkle receipt");
     println!("  commons-engine distill [items]                       Run N151 visual, optics, and deep digestion benchmark & Merkle seal");
     println!("  commons-engine intake                                Verify 8-surface capture policy, Kahn DAG cycle gate, and 4-drive routing");
-    println!("  commons-engine dissect <file>                        Read-only Layer-0 magic, geometry, secret-firewall, and SHA-256 anatomy");
+    println!("  commons-engine dissect <file>                        Full Layer-0 bit/byte entropy, box/chunk/header tree, URLs & SHA-256 anatomy");
     println!("  commons-engine query <file> <term>                   Sub-millisecond search over distilled JSONL or markdown files");
     println!("  commons-engine citations <file>                      Extract arXiv, GitHub, and DOI citation counts from any file");
     println!("  commons-engine self-test                             Run all modular subsystems plus planted fail-closed controls");
@@ -80,18 +84,41 @@ fn run_self_test() -> i64 ~ Console + Clock {
         return 7;
     }
 
+    // 4b. Verify Layer-0 Shannon entropy & URL extraction (constant bytes H==0, uniform 256-byte ramp H>7900 mbits)
+    let mut flat_buf: Vec<u8> = Vec::new();
+    let mut unif_buf: Vec<u8> = Vec::new();
+    let mut bi: i64 = 0;
+    while bi < 256 {
+        flat_buf.push(65_u8);
+        unif_buf.push(bi as u8);
+        bi = bi + 1;
+    }
+    let st_flat: (i64, i64, i64, i64) = dec_compute_byte_stats(&flat_buf);
+    let st_unif: (i64, i64, i64, i64) = dec_compute_byte_stats(&unif_buf);
+    if st_flat.0 != 0 || st_flat.1 != 1 || st_unif.0 < 7900 || st_unif.1 != 256 {
+        println!("FAIL layer0_entropy flat={} unif={}", st_flat.0, st_unif.0);
+        return 8;
+    }
+    let url_sample: Vec<u8> = crypto_str_to_bytes("paper https://arxiv.org/abs/2612.01234 and repo https://github.com/HarperZ9/thecommons end");
+    let found_urls: Vec<str> = dec_extract_urls(&url_sample, 8);
+    if found_urls.len() != 2 {
+        println!("FAIL url_extractor count={}", found_urls.len());
+        return 9;
+    }
+
     // 5. Seal canonical engine-receipt/1
     let mut leaves: Vec<str> = Vec::new();
     leaves.push(abc_hash);
     leaves.push(format!("distill:{}", ds_ok.merkle));
     leaves.push(format!("intake:{}", in_ok.dag_cycle_code));
+    leaves.push(format!("entropy:{}:{}", st_flat.0, st_unif.0));
     let root: str = crypto_merkle_root_hex(&leaves);
     let body: str = receipt_canonical_body("commons-engine", "thecommons", "self-test", "PASS", abc_hash, root, time_unix());
     let seal: str = crypto_sha256_hex_str(body);
     let dt: i64 = clock_ms() - t0;
     println!(
-        "{{\"ok\":true,\"engine\":\"commons-engine\",\"version\":\"3.15.0\",\"modules\":[\"gather\",\"distill\",\"intake\",\"query\",\"dissect\"],\"kept\":{},\"noise\":{},\"merkle_root\":\"{}\",\"receipt_sha256\":\"{}\",\"elapsed_ms\":{}}}",
-        ds_ok.kept, ds_ok.filtered_noise, root, seal, dt
+        "{{\"ok\":true,\"engine\":\"commons-engine\",\"version\":\"3.16.0\",\"modules\":[\"gather\",\"distill\",\"intake\",\"query\",\"dissect\",\"decompose\",\"synthesize\"],\"kept\":{},\"noise\":{},\"entropy_unif_mbits\":{},\"merkle_root\":\"{}\",\"receipt_sha256\":\"{}\",\"elapsed_ms\":{}}}",
+        ds_ok.kept, ds_ok.filtered_noise, st_unif.0, root, seal, dt
     );
     0
 }
@@ -104,7 +131,7 @@ fn main() ~ Console + Environment + FileSystem + Clock + Process {
     }
     let cmd: str = args_get(1);
     if cmd == "--version" || cmd == "-V" || cmd == "version" {
-        println!("commons-engine 3.15.0 (BuildLang unified: gather + distill + intake + dissect + query + verify)");
+        println!("commons-engine 3.16.0 (BuildLang unified: gather + distill + intake + dissect + decompose + study + synthesize + query)");
         process_exit(0);
     }
     if cmd == "--help" || cmd == "-h" || cmd == "help" {
@@ -145,8 +172,22 @@ fn main() ~ Console + Environment + FileSystem + Clock + Process {
             println!("{{\"ok\":false,\"error\":\"missing_file_path\"}}");
             process_exit(2);
         }
-        println!("{}", gather_dissect_file(args_get(2)));
-        process_exit(0);
+        let a: DeepAnatomy = decompose_file_deep(args_get(2));
+        println!("{}", decompose_anatomy_to_json(&a));
+        process_exit(if a.ok && !a.encrypted_or_drm { 0 } else { 2 });
+    }
+    if cmd == "study" || cmd == "synthesize" {
+        if argc < 3 {
+            println!("{{\"ok\":false,\"error\":\"usage_study_target_outdir\"}}");
+            process_exit(2);
+        }
+        let tgt: str = args_get(2);
+        let out_d: str = if argc >= 4 { args_get(3) } else { "" };
+        let mf: i64 = if argc >= 5 { args_get(4).parse_int() } else { 256 };
+        let lim: i64 = if mf > 0 { mf } else { 256 };
+        let res: str = synth_study_target(tgt, out_d, lim);
+        println!("{}", res);
+        process_exit(if res.contains("\"ok\":true") { 0 } else { 2 });
     }
     if cmd == "gather" {
         if argc < 3 {

@@ -1227,6 +1227,13 @@ export function createDiscordCmmnsMcpServer(options = {}) {
             } catch {
               nativeAccelerator.gather_output = String(gatherRaw || "").trim().slice(0, 240);
             }
+            const synthDir = path.join(targetDir, "native-synthesis");
+            try {
+              const studyRaw = execFileSync(nativeBin, ["study", targetDir, synthDir], { encoding: "utf8", timeout: 8000, windowsHide: true });
+              nativeAccelerator.study_synthesis = JSON.parse(String(studyRaw || "").trim());
+            } catch {
+              // Older commons-engine builds without `study` still return gather_report cleanly.
+            }
           }
         } catch (err) {
           nativeAccelerator = { invoked: false, configured: true, binary: path.basename(nativeBin), note: String(err && err.message || "probe_skipped").slice(0, 180) };

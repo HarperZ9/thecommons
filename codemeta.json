@@ -4,18 +4,20 @@
   "name": "CMMNS",
   "alternateName": [
     "The Commons",
+    "thecommons",
     "Daylight Commons",
     "Radar"
   ],
-  "version": "3.13.0",
+  "version": "3.14.0",
   "description": "Site-agnostic browser extension (MV3) and offline CLI for social provenance, universal webpage archival (cmmns.page/1), case dossiers, and Web and AI provenance verification (agent-card.json, llms.txt, Schema.org JSON-LD, C2PA, and engine-receipt/1).",
   "license": "https://spdx.org/licenses/AGPL-3.0-only.html",
-  "codeRepository": "https://github.com/HarperZ9/cmmns",
-  "issueTracker": "https://github.com/HarperZ9/cmmns/issues",
+  "codeRepository": "https://github.com/HarperZ9/thecommons",
+  "issueTracker": "https://github.com/HarperZ9/thecommons/issues",
   "url": "https://harperz9.github.io/cmmns.html",
-  "softwareHelp": "https://harperz9.github.io/cmmns/how-it-works.html",
-  "downloadUrl": "https://github.com/HarperZ9/cmmns/releases/latest",
+  "softwareHelp": "https://harperz9.github.io/thecommons/how-it-works.html",
+  "downloadUrl": "https://github.com/HarperZ9/thecommons/releases/latest",
   "programmingLanguage": [
+    "BuildLang",
     "JavaScript",
     "HTML",
     "CSS"
@@ -43,7 +45,7 @@
     }
   ],
   "datePublished": "2026-11-14",
-  "dateModified": "2026-12-02",
+  "dateModified": "2026-12-05",
   "keywords": [
     "browser-extension",
     "provenance",

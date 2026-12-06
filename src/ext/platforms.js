@@ -157,10 +157,31 @@
     reading: meta("bluesky"),
   };
 
+  const DISCORD = {
+    id: "discord", name: "Discord", hasLocation: false,
+    match: () => /(^|\.)discord\.com$/.test(location.hostname) || fx("discord"),
+    onThread: () => /^\/channels\//.test(location.pathname) || fx("discord"),
+    onFeed: () => /^\/channels\//.test(location.pathname),
+    items: () => [...document.querySelectorAll('li[id^="chat-messages-"], [data-list-item-id^="chat-messages___"]')],
+    read(node) {
+      const idRaw = node.id || node.getAttribute("data-list-item-id") || "";
+      const id = (idRaw.match(/(\d{15,22})$/) || [])[1] || hashId(text(node).slice(0, 120));
+      const authorEl = node.querySelector('[id^="message-username-"] span, h3 span[class*="username"], [class*="username_"]');
+      const author = text(authorEl) || "discord-user";
+      const body = node.querySelector('[id^="message-content-"], [class*="messageContent_"]');
+      const time = node.querySelector("time[datetime]");
+      const t = text(body);
+      const links = [...node.querySelectorAll("a[href]")].map((a) => a.href).filter((u) => /^https?:/.test(u));
+      if (!t && !links.length && !node.querySelector("img, video, audio")) return null;
+      return { id, author, posted: time ? time.getAttribute("datetime") : null, url: location.href.replace(/#.*$/, "") + "/" + id,
+        text: t, node, anchor: body || authorEl || node, domains: PB.domainsIn(t + " " + links.join(" ")) };
+    },
+  };
+
   // The fixture harness (tests/fixtures/thread.html) behaves as an X post page.
   const FIXTURE = { ...X, id: "fixture", match: () => document.documentElement.dataset.pbFixture === "status", onThread: () => true };
 
   // Threads, Mastodon and TikTok live in platforms-reach.js, loaded first.
-  const ALL = [FIXTURE, X, REDDIT, YOUTUBE, FACEBOOK, INSTAGRAM, BLUESKY, ...(globalThis.PBMoreSites || [])];
+  const ALL = [FIXTURE, X, REDDIT, YOUTUBE, FACEBOOK, INSTAGRAM, BLUESKY, DISCORD, ...(globalThis.PBMoreSites || [])];
   globalThis.PBSites = Object.freeze({ current: () => ALL.find((s) => s.match()) || null });
 })();

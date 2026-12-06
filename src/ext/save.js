@@ -14,10 +14,91 @@
   const protectedMode = PBSettings.get().protection;
   if (protectedMode) { $("archive").checked = false; $("archive").disabled = true; $("protection-note").hidden = false; }
 
-  if (!job) { $("from").textContent = "Nothing to save here. Use \"Save to CMMNS\" on a picture or video, or \"Save media from this page\" in the toolbar menu."; $("save").disabled = true; return; }
-  $("from").textContent = job.error || `From ${job.title || "this page"} (${job.page || "unknown address"}). ${job.items.length} item${job.items.length === 1 ? "" : "s"} found.`;
-  job.items.forEach((item, i) => $("found").append(PBSaveUi.card(item, i, job.target ? i === 0 : job.items.length <= 6)));
-  if (!job.items.length) { $("save").disabled = true; status("No images, GIFs, videos or audio were found on the page."); }
+  if (!job) { $("from").textContent = "Nothing to save here. Use \"Save to CMMNS\" on a picture or video, or \"Save media from this page\" in the toolbar menu."; $("save").disabled = true; $("download-all-study").disabled = true; return; }
+  const CAT_LABELS = { all: "All", image: "Images", video: "Video", audio: "Audio", document: "Papers/Docs", model3d: "3D/HDRI", dataset: "Datasets", gif: "GIFs" };
+  let activeCat = "all";
+  const visibleItems = () => {
+    const hideNoise = $("hide-noise").checked;
+    return job.items.map((item, i) => ({ item, i })).filter(({ item }) => (!hideNoise || !item.noise) && (activeCat === "all" || (item.category || item.kind) === activeCat));
+  };
+  function renderFilters() {
+    const hideNoise = $("hide-noise").checked;
+    const pool = job.items.filter((it) => !hideNoise || !it.noise);
+    const counts = { all: pool.length };
+    for (const it of pool) { const c = it.category || it.kind || "image"; counts[c] = (counts[c] || 0) + 1; }
+    $("cat-filters").replaceChildren(...Object.keys(CAT_LABELS).filter((k) => k === "all" || counts[k]).map((k) => {
+      const b = el("button", { type: "button", class: "tag" + (activeCat === k ? " on" : "") }, `${CAT_LABELS[k]} (${counts[k] || 0})`);
+      b.addEventListener("click", () => { activeCat = k; renderGrid(true); });
+      return b;
+    }));
+  }
+  function renderGrid(autoSelect = false) {
+    renderFilters();
+    const list = visibleItems();
+    $("from").textContent = job.error || `From ${job.title || "this page"} (${job.page || "unknown address"}). Showing ${list.length} of ${job.items.length} items (${job.noiseCount || 0} UI icons/trackers filtered).`;
+    $("found").replaceChildren(...list.map(({ item, i }) => PBSaveUi.card(item, i, autoSelect || (job.target ? i === 0 : !item.noise))));
+    const empty = !list.length;
+    $("save").disabled = empty;
+    $("download-all-study").disabled = empty || protectedMode;
+    if (empty) status("No matching media items for this filter. Uncheck Hide tiny icons or pick All.");
+    else status("");
+  }
+  $("hide-noise").addEventListener("change", () => renderGrid(true));
+  $("select-all").addEventListener("click", () => { for (const b of document.querySelectorAll("#found input[type=checkbox]:not(:disabled)")) b.checked = true; });
+  $("select-none").addEventListener("click", () => { for (const b of document.querySelectorAll("#found input[type=checkbox]")) b.checked = false; });
+  renderGrid(true);
+
+  async function downloadAllToStudy() {
+    const items = chosen();
+    if (!items.length) { status("Tick at least one item."); return; }
+    $("download-all-study").disabled = true;
+    const site = (job.host || (PB.classifySite ? PB.classifySite(job.page) : "generic")).replace(/[^a-z0-9.-]/gi, "_");
+    const slug = String(job.title || site).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "page";
+    const lib = `${site}-${slug}`;
+    let ok = 0, fail = 0;
+    const manifest = [];
+    for (let idx = 0; idx < items.length; idx++) {
+      const it = items[idx];
+      const url = it.url || (it.streams && it.streams[0] && it.streams[0].url);
+      if (!url || !/^https?:/i.test(url)) { fail++; continue; }
+      const cat = it.category || it.kind || "image";
+      const sub = PB.subfolderForKind ? PB.subfolderForKind(cat === "document" ? "whitepaper" : cat) : cat;
+      const extMatch = /\.([a-z0-9]{2,5})(?:$|[?#])/i.exec(url);
+      const ext = extMatch ? extMatch[1].toLowerCase() : (cat === "video" ? "mp4" : cat === "audio" ? "wav" : cat === "document" ? "pdf" : "png");
+      const filename = `${slug}-${String(idx + 1).padStart(3, "0")}.${ext}`;
+      status(`Downloading ${idx + 1} of ${items.length} (${cat}) to Study folder...`);
+      const r = await chrome.runtime.sendMessage({ type: "pb-qs-download", url, filename, site, study: true, library: lib, subfolder: sub, fixExt: true, noSaveAs: true }).catch((e) => ({ error: e.message }));
+      if (r && !r.error) {
+        ok++;
+        manifest.push({ index: idx + 1, category: cat, subfolder: sub, url, file: r.filename || filename, width: it.width || null, height: it.height || null, alt: it.alt || null, source: it.source || "scan" });
+        $("results").append(PBSaveUi.result(`Downloaded to Study/${lib}/${sub}: ${r.filename || filename}`, null));
+      } else {
+        fail++;
+        $("results").append(PBSaveUi.result(`Skipped (${(r && r.error) || "download failed"}): ${url.slice(0, 100)}`, null));
+      }
+    }
+    const digest = {
+      schema: "cmmns-arbitrary-site-study/1",
+      page: job.page,
+      host: site,
+      title: job.title,
+      captured_utc: new Date().toISOString(),
+      downloaded: ok,
+      failed: fail,
+      counts_by_category: job.countsByCategory || {},
+      filtered_noise: job.noiseCount || 0,
+      items: manifest,
+      workflow_hints: ["distill_media", "research_verify"],
+      deconstruct_ready: true,
+    };
+    const enc = (s) => [...new TextEncoder().encode(s)];
+    await chrome.runtime.sendMessage({ type: "pb-qs-bytes", bytes: enc(JSON.stringify(digest, null, 2) + "\n"), mime: "application/json", filename: `${slug}_study_digest.json`, site, study: true, library: lib, overwrite: true, noSaveAs: true }).catch(() => {});
+    const md = `---\nformat: "daylight.sidecar/1"\nsite: ${JSON.stringify(site)}\npage: ${JSON.stringify(job.page)}\ntitle: ${JSON.stringify(job.title || site)}\nmedia_saved: ${ok}\nworkflow_hints: ["distill_media","research_verify"]\ndeconstruct_ready: true\n---\n\n# ${job.title || site}\n\n- Source: ${job.page}\n- Files downloaded to Study: ${ok} (${fail} skipped)\n\n${manifest.map((m) => `- [${m.category}] ${m.subfolder}/${m.file} (${m.url})`).join("\n")}\n`;
+    await chrome.runtime.sendMessage({ type: "pb-qs-bytes", bytes: enc(md), mime: "text/markdown", filename: `${slug}_study.md`, site, study: true, library: lib, overwrite: true, noSaveAs: true }).catch(() => {});
+    status(`Done: ${ok} files saved to Study/${lib}/ with study digest and sidecar.`);
+    $("download-all-study").disabled = false;
+  }
+  $("download-all-study").addEventListener("click", () => { downloadAllToStudy().catch((e) => status(e.message)); });
 
   // Moodboards for the picker.
   async function fillBoards(select) {

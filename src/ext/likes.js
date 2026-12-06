@@ -6,23 +6,26 @@
 globalThis.PBLikes = globalThis.PBLikes || (() => {
   "use strict";
   if (!globalThis.PBQuickSites || !PBQuickSites.isX) return null;
-  const KEY = "pb.likes.v1", FLUSH_LINES = 25, FLUSH_MS = 10000, WIDTH = 4, FOLDER = "x-likes";
+  const KEY = "pb.likes.v1", FLUSH_LINES = 25, FLUSH_MS = 10000, WIDTH = 4;
   const listeners = [], pendingReqs = new Map();
-  let run = null, state = null, flushTimer = null, flushChain = Promise.resolve(), hasLikesTemplate = false, reqSeq = 0;
+  let run = null, state = null, flushTimer = null, flushChain = Promise.resolve(), hasLikesTemplate = false, hasBookmarksTemplate = false, reqSeq = 0;
   const clock = PB.stageClock();
   const manifestChunkSize = () => (globalThis.PBSettings ? PBSettings.get().likesManifestChunk : 500) || 500;
   const maxPagesSetting = () => (globalThis.PBSettings ? PBSettings.get().likesMaxPages : 0) || 0;
 
-  const route = () => PB.likesRoute(location.href, { title: document.title, selectedTab: (document.querySelector('[role="tab"][aria-selected="true"]') || {}).textContent });
+  const route = () => (PB.xCollectionRoute || PB.likesRoute)(location.href, { title: document.title, selectedTab: (document.querySelector('[role="tab"][aria-selected="true"]') || {}).textContent });
+  const activeKind = () => { const r = route(); return (r && r.kind) || (run && run.kind) || "likes"; };
+  const activeFolder = () => (activeKind() === "bookmarks" ? "x-bookmarks" : "x-likes");
+  const canAutoPaginate = () => (activeKind() === "bookmarks" ? hasBookmarksTemplate : hasLikesTemplate);
   const changed = () => { for (const f of listeners) try { f(status()); } catch (e) { console.warn("[cmmns] likes view", e); } };
   function status() {
     const c = (state && state.counts) || {}, missing = state && state.checklist.length ? PB.missingLikes(state.checklist, run ? run.known : new Set((state.ids || []).map(PB.postKey)), new Set(state.noVideo)).length : null;
     const dup = c.duplicate || 0, found = c.found || 0;
-    return { status: run ? run.status : state && PB.resumable(state) ? "resumable" : "idle", mode: run ? run.mode : null,
+    return { status: run ? run.status : state && PB.resumable(state) ? "resumable" : "idle", mode: run ? run.mode : null, kind: activeKind(),
       found, listed: c.listed || 0, saved: c.saved || 0, noVideo: c.noVideo || 0, duplicate: dup, skippedDuplicates: dup,
       totalSeen: found, failed: c.failed || 0, waiting: run ? run.queue.length + run.busy : 0, checklist: state ? state.checklist.length : 0,
       missing, why: run ? run.why : (state && state.why) || null, stoppedReason: run ? run.stoppedReason : (state && state.stoppedReason) || null,
-      includeDuplicates: run ? !!run.includeDuplicates : false, canAutoPaginate: hasLikesTemplate };
+      includeDuplicates: run ? !!run.includeDuplicates : false, canAutoPaginate: canAutoPaginate(), scrollFallbackNeeded: !!(run && run.scrollFallbackNeeded) };
   }
 
   async function maxDownloadManifestSeq() {
@@ -98,13 +101,35 @@ globalThis.PBLikes = globalThis.PBLikes || (() => {
       const reqId = ++reqSeq;
       const timer = setTimeout(() => { pendingReqs.delete(reqId); resolve({ status: 0, error: "timeout" }); }, 20000);
       pendingReqs.set(reqId, (data) => { clearTimeout(timer); resolve(data); });
-      window.postMessage({ source: "radar-ask-likes-page", reqId, cursor }, location.origin);
+      window.postMessage({ source: "radar-ask-likes-page", reqId, cursor, kind: activeKind() }, location.origin);
     });
+  }
+
+  // DOM fallback collector: captures visible <article> posts directly when GraphQL pagination changes shape.
+  function scanDomFallback() {
+    if (!run || run.status !== "running" || !route() || !document || typeof document.querySelectorAll !== "function") return 0;
+    let added = 0;
+    for (const article of document.querySelectorAll("article")) {
+      const meta = PBQuickSites.postMetaOf && PBQuickSites.postMetaOf(article);
+      if (!meta || !meta.postUrl) continue;
+      const m = /\/status\/(\d+)/.exec(meta.postUrl);
+      if (!m || run.seen.has(m[1])) continue;
+      const media = (meta.items || []).map((it) => ({ type: it.kind === "image" ? "photo" : it.kind === "gif" ? "animated_gif" : "video", url: it.url, mp4: it.kind === "video" || it.kind === "gif" ? it.url : null, alt: it.alt }));
+      if (!media.length && !meta.text) continue;
+      take({ id: m[1], handle: meta.handle || null, posted: meta.postedAt || null, text: meta.text || null, media, links: meta.links || [] });
+      added++;
+    }
+    return added;
   }
 
   function onMessage(e) {
     if (e.source !== window || !e.data) return;
-    if (e.data.source === "radar-likes-template") { hasLikesTemplate = !!e.data.available; changed(); return; }
+    if (e.data.source === "radar-likes-template") {
+      hasLikesTemplate = !!e.data.available;
+      hasBookmarksTemplate = !!e.data.bookmarksAvailable;
+      changed();
+      return;
+    }
     if (e.data.source === "radar-likes-page" && pendingReqs.has(e.data.reqId)) {
       const fn = pendingReqs.get(e.data.reqId); pendingReqs.delete(e.data.reqId); fn(e.data); return;
     }
@@ -125,7 +150,7 @@ globalThis.PBLikes = globalThis.PBLikes || (() => {
       state.part = seq + 1;
       try { await chrome.storage.local.set({ [PB.MANIFEST_SEQ_KEY]: seq }); } catch { /* best effort before write */ }
       const name = PB.manifestFilename(seq), bytes = new TextEncoder().encode(PB.manifestText(batch));
-      try { await PBQuickSave.saveText(bytes, "application/x-ndjson", name, "x", false, { library: FOLDER, overwrite: false, noSaveAs: true }); }
+      try { await PBQuickSave.saveText(bytes, "application/x-ndjson", name, "x", false, { library: activeFolder(), overwrite: false, noSaveAs: true }); }
       catch (e) {
         state.partLines.unshift(...batch);
         console.warn("[cmmns] likes: the manifest was not written", e);
@@ -180,7 +205,10 @@ globalThis.PBLikes = globalThis.PBLikes || (() => {
   }
 
   async function paginate(opts = {}) {
-    if (!run || !hasLikesTemplate) return null;
+    if (!run || !canAutoPaginate()) {
+      if (run) { run.scrollFallbackNeeded = true; changed(); }
+      return null;
+    }
     const savedCursor = opts.startCursor !== undefined ? opts.startCursor : (state && state.checkpoint && state.checkpoint.cursor) || null;
     const res = await PB.paginateLikes({
       fetchPage: askLikesPage,
@@ -211,8 +239,15 @@ globalThis.PBLikes = globalThis.PBLikes || (() => {
         changed();
       },
     });
+    // In hybrid mode, never let GraphQL pagination errors or early empty cursors block webpage scrolling.
     if (run && run.status !== "stopped") {
       run.stoppedReason = res.stoppedReason; state.stoppedReason = res.stoppedReason;
+      if (opts.allowScrollFallback && res.stoppedReason !== "challenge_required" && res.stoppedReason !== "stopped") {
+        run.scrollFallbackNeeded = true;
+        changed();
+        if (typeof opts.onFallbackScroll === "function") opts.onFallbackScroll(res.stoppedReason);
+        return res;
+      }
       const resumable = res.stoppedReason === "rate_limited" || res.stoppedReason === "challenge_required";
       await stop(`pagination finished (${res.stoppedReason})`, { resumable });
     }
@@ -222,18 +257,20 @@ globalThis.PBLikes = globalThis.PBLikes || (() => {
   async function start(mode = "browser", opts = {}) {
     if (run && run.status !== "stopped") return status();
     if (!(globalThis.chrome && chrome.runtime && chrome.runtime.id)) throw new Error("CMMNS was updated. Reload this page, then start again.");
-    if (!route()) throw new Error("Open your likes on X first (x.com/i/history/likes).");
+    const r = route();
+    if (!r) throw new Error("Open your likes or bookmarks on X first (x.com/i/history/likes or x.com/i/bookmarks).");
     if (mode === "browser" && globalThis.PBSettings && PBSettings.get().protection) throw new Error("Source protection is on, so CMMNS does not download from X's media hosts.");
     await load();
     const defaultSkip = globalThis.PBSettings ? PBSettings.get().likesSkipDuplicates !== false : true;
     const includeDuplicates = opts.includeDuplicates === true || (opts.skipDuplicates === false);
-    state.sessions.push({ started: new Date().toISOString(), mode, includeDuplicates });
-    run = { mode, status: "running", known: await knownSet(), lines: new Set(state.ids), seen: new Set(), queue: [], busy: 0, notes: new Set(), why: null, stoppedReason: null, includeDuplicates: opts.includeDuplicates != null || opts.skipDuplicates != null ? includeDuplicates : !defaultSkip };
+    state.sessions.push({ started: new Date().toISOString(), mode, kind: r.kind, includeDuplicates });
+    run = { mode, kind: r.kind, status: "running", known: await knownSet(), lines: new Set(state.ids), seen: new Set(), queue: [], busy: 0, notes: new Set(), why: null, stoppedReason: null, scrollFallbackNeeded: false, includeDuplicates: opts.includeDuplicates != null || opts.skipDuplicates != null ? includeDuplicates : !defaultSkip };
     flushTimer = setInterval(flush, FLUSH_MS);
     window.postMessage({ source: "radar-sniff-replay-ask" }, location.origin);
+    scanDomFallback();
     await persist();
     changed();
-    if (opts.autoPaginate && hasLikesTemplate) paginate(opts);
+    if (opts.autoPaginate && canAutoPaginate()) paginate(opts);
     return status();
   }
   function pause(on = true) { if (run && run.status !== "stopped") { run.status = on ? "paused" : "running"; if (!on) pump(); flush(); changed(); } return status(); }
@@ -262,5 +299,5 @@ globalThis.PBLikes = globalThis.PBLikes || (() => {
   if (globalThis.PBSettings) PBSettings.onChange((s) => { if (s.protection && run && run.mode === "browser" && run.status !== "stopped") stop("source protection was turned on"); });
   load().then(changed, (e) => console.warn("[cmmns] likes: the record could not be read", e));
   const resumeY = () => (state && state.checkpoint && state.checkpoint.scrollY) || 0;
-  return Object.freeze({ start, pause, stop, paginate, status, resumeY, route, importArchive, take, flush, canAutoPaginate: () => hasLikesTemplate, stages: () => clock.rows(), onChange: (f) => listeners.push(f), pending: () => (run ? run.queue.length + run.busy : 0) });
+  return Object.freeze({ start, pause, stop, paginate, scanDomFallback, status, resumeY, route, importArchive, take, flush, canAutoPaginate, stages: () => clock.rows(), onChange: (f) => listeners.push(f), pending: () => (run ? run.queue.length + run.busy : 0) });
 })();

@@ -10,6 +10,7 @@ import { postMeta, metaName } from "./media-meta.js";
 
 export const LIKES_FORMAT = "cmmns.likes/1";
 export const LIKES_SOURCE = "x-likes";
+export const BOOKMARKS_SOURCE = "x-bookmarks";
 export const MANIFEST_SEQ_KEY = "pb.likes.manifestSeq.v1";
 export const MANIFEST_FILE_RE = /^manifest(?:-[A-Za-z0-9_-]+)?\.jsonl$/i;
 export const STAGES = Object.freeze(["parse", "pick", "dedupe", "name", "fetch", "hash", "sidecar"]);
@@ -45,8 +46,7 @@ export function nextManifestSeq(storedSeq = 0, existingNames = []) {
 }
 
 // Is this X's likes list? By address (x.com/i/history/likes since October 2026, x.com/<user>/likes
-// before), else by the page's structure: the History title with a selected Likes tab, so a future move
-// of the address does not break it. Returns { site, kind, user } or null.
+// before), else by the page's structure: the History title with a selected Likes tab.
 export function likesRoute(href, page = {}) {
   let u;
   try { u = new URL(href); } catch { return null; }
@@ -56,6 +56,21 @@ export function likesRoute(href, page = {}) {
   if (parts.length === 2 && parts[1] === "likes" && /^[A-Za-z0-9_]{1,15}$/.test(parts[0]) && parts[0] !== "i") return { site: "x", kind: "likes", user: parts[0] };
   const tab = String(page.selectedTab || "").trim().toLowerCase();
   if (/^history\b/i.test(String(page.title || "")) && tab === "likes") return { site: "x", kind: "likes", user: null };
+  return null;
+}
+
+// Unified X Likes + Bookmarks collector route (x.com/i/history/likes, x.com/<user>/likes,
+// x.com/i/bookmarks, x.com/i/bookmarks/<folder>, or Bookmarks title/tab).
+export function xCollectionRoute(href, page = {}) {
+  const like = likesRoute(href, page);
+  if (like) return like;
+  let u;
+  try { u = new URL(href); } catch { return null; }
+  if (!/^(x|twitter|mobile\.x|mobile\.twitter)\.com$/.test(u.hostname.replace(/^www\./, ""))) return null;
+  const parts = u.pathname.split("/").filter(Boolean);
+  if (parts[0] === "i" && parts[1] === "bookmarks") return { site: "x", kind: "bookmarks", user: null, folderId: parts[2] || null };
+  const tab = String(page.selectedTab || "").trim().toLowerCase();
+  if (/^bookmarks\b/i.test(String(page.title || "")) || tab === "bookmarks") return { site: "x", kind: "bookmarks", user: null, folderId: null };
   return null;
 }
 

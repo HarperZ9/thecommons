@@ -16,7 +16,13 @@
   </header>
   <section aria-labelledby="h-pick">
     <h2 id="h-pick">Media on the page</h2>
-    <p class="muted" id="pick-hint">Tick what to keep. CMMNS downloads each file from the host the page loaded it from, on your click, and keeps it in this browser.</p>
+    <p class="muted" id="pick-hint">Filter by category, hide tiny UI icons and GIFs, then download everything straight into the Study pipeline or keep selected files in a browser collection.</p>
+    <div class="toolbar" id="filter-bar">
+      <div class="tags" id="cat-filters" role="group" aria-label="Filter media by category"></div>
+      <label><input type="checkbox" id="hide-noise" checked> Hide tiny icons, trackers, and UI GIFs</label>
+      <button id="select-all" type="button">Select all shown</button>
+      <button id="select-none" type="button">Clear selection</button>
+    </div>
     <ul id="found" class="media-grid" aria-label="Media found on the page"></ul>
   </section>
   <section aria-labelledby="h-where">
@@ -53,7 +59,8 @@
       </select>
     </div>
     <div class="actions">
-      <button id="save" type="button">Save</button>
+      <button id="download-all-study" type="button">Download all shown to Study folder</button>
+      <button id="save" type="button">Save to browser collection</button>
       <button id="more" type="button" hidden>Allow and continue</button>
       <a href="collections.html" id="open-collections">Open collections</a>
     </div>

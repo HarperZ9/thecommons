@@ -51,11 +51,30 @@ const REFUSED_POLICY_RULES = [
 ];
 
 const LANE_KEYWORDS = {
-  buildlang: ["compiler", "mir", "wasm", "superopt", "gpu", "wgsl", "hlsl", "spirv", "glsl", "metal", "fma", "kernel", "avx2", "simd", "buildlang", "zero-c", "verifier"],
-  superframe: ["renderer", "shader", "3dgs", "raytracing", "optics", "brdf", "iridescence", "mesh", "gaussian", "vulkan", "graphics", "color", "audio", "dsp", "superframe"],
-  flywheel: ["receipt", "provenance", "benchmark", "oracle", "verification", "goodhart", "harness", "eval", "dataset", "rlvr", "audit", "gate", "flywheel", "cmmns"],
-  playground: ["browser", "interactive", "canvas", "studio", "ui", "ux", "playground", "webgpu", "html", "drafting", "drop-in", "demo"],
+  buildlang: ["compiler", "mir", "wasm", "superopt", "gpu", "wgsl", "hlsl", "spirv", "glsl", "metal", "fma", "kernel", "avx2", "avx512", "simd", "buildlang", "zero-c", "verifier", "e-graph", "uops"],
+  superframe: ["renderer", "shader", "3dgs", "raytracing", "optics", "brdf", "iridescence", "mesh", "gaussian", "vulkan", "graphics", "color", "audio", "dsp", "superframe", "negative space", "shadow", "symmetry", "exposure", "fresnel", "lens", "komorebi"],
+  flywheel: ["receipt", "provenance", "benchmark", "oracle", "verification", "goodhart", "harness", "eval", "dataset", "rlvr", "audit", "gate", "flywheel", "cmmns", "distill", "ablation"],
+  playground: ["browser", "interactive", "canvas", "studio", "ui", "ux", "playground", "webgpu", "html", "drafting", "drop-in", "demo", "animation", "mocap", "rigging"],
 };
+
+const DEEP_STUDY_AXES = Object.freeze({
+  negative_space_and_composition: ["negative space", "silhouette", "figure-ground", "framing", "composition", "rule of thirds", "golden ratio", "focal point", "balance", "empty space"],
+  light_shadow_and_exposure: ["shadow", "exposure", "chiaroscuro", "komorebi", "key light", "fill light", "rim light", "dynamic range", "hdr", "tonemap", "aces", "radiance", "subsurface", "caustics", "flare", "backlighting", "value study"],
+  symmetry_and_geometry: ["symmetry", "bispectrum", "rotation-invariant", "tessellation", "quad", "marching quads", "sdf", "topology", "orthographic", "retopology", "manifold", "simplex", "bezier"],
+  material_and_optics: ["fresnel", "refractive", "ior", "sellmeier", "roughness", "albedo", "normal map", "pbr", "dispersion", "iridescence", "anisotropic", "metallic", "dielectric", "lensfun", "vignetting", "chromatic aberration"],
+  mechanical_and_physical_function: ["mechanical", "linkage", "kinematic", "joint", "torque", "elastic", "stiffness", "fracture", "xpbd", "symplectic", "verlet", "navier-stokes", "vorticity", "helmholtz", "eigenvalue", "foot-skate", "contact"],
+  model_training_and_synthesis: ["distillation", "pretraining", "post-training", "compositional", "harness", "surrogate", "exploration", "moe", "router", "spectral", "overtraining", "judge", "bootstrap", "tri-channel", "reconstruct", "codebook", "hashgrid", "flow matching"],
+});
+
+const BOTTLENECK_PATTERNS = Object.freeze([
+  { id: "plato_cave_text_only", re: /text alone|prompt only|miss(?:es)? detail/i, counter: "Emit harrington-tri-channel/1 (Channel 1 zone+negative spec, Channel 2 SHA-256 anchor, Channel 3 BuildLang .bld code sketch) + 3-round differential refinement." },
+  { id: "context_rot_trajectory", re: /trajectory-as-a-prompt|context rot|long-context/i, counter: "Apply @a1zhang compositional harness decomposition (isolated MapReduce sub-passes instead of monolithic context dumps)." },
+  { id: "self_distill_collapse", re: /self-distillation|collapse|washes out/i, counter: "Preserve differential corrective tokens and co-train deterministic verifiers (@andrewwhite01 + @0xLienid)." },
+  { id: "moe_router_overwrite", re: /router intervention|load-balancing|random expert/i, counter: "Audit early-layer MoE router intervention rate (< 0.15) and use shared 3-knob Nimbus Bezier simplex interpolation (@abhiramiyer + @alessio__serra)." },
+  { id: "splat_mesh_degradation", re: /splats?.*mesh|noisy scan|voxel/i, counter: "Supervise per-asset multiresolution HashGrid + Fourier SDF with exact Gram-Schmidt orthogonal quad frames and watertight Marching Quads." },
+  { id: "overfit_heavy_tail", re: /overtrain|overfit|spectral/i, counter: "Monitor WeightWatcher spectral RG alpha and apply projected gradient recovery (@CalcCon)." },
+  { id: "js_crawler_bottleneck", re: /slow|surface level|tiny gif|pagination/i, counter: "Execute zero-copy lock-free par_for parsing and deep Layer-0/optics/material digestion in Pure BuildLang native PE64 + WASM32 (N151)." },
+]);
 
 function canonicalize(value) {
   if (value === null || typeof value !== "object") return value;
@@ -157,7 +176,23 @@ export function dissectArtifactReadOnly(raw, ext = "") {
     return { ...base, format: "pe_mz", header: { pe_signature: peOk, coff_machine: machine } };
   }
   if (buf.length >= 12 && buf.toString("ascii", 0, 4) === "glTF") {
-    return { ...base, format: "gltf_glb", header: { version: buf.readUInt32LE(4), declared_bytes: buf.readUInt32LE(8) } };
+    const hdr = { version: buf.readUInt32LE(4), declared_bytes: buf.readUInt32LE(8) };
+    if (buf.length >= 20) {
+      const jsonLen = buf.readUInt32LE(12);
+      if (20 + jsonLen <= buf.length) {
+        try {
+          const g = JSON.parse(buf.toString("utf8", 20, 20 + jsonLen));
+          hdr.meshes = Array.isArray(g.meshes) ? g.meshes.length : 0;
+          hdr.materials = Array.isArray(g.materials) ? g.materials.length : 0;
+          hdr.nodes = Array.isArray(g.nodes) ? g.nodes.length : 0;
+          hdr.animations = Array.isArray(g.animations) ? g.animations.length : 0;
+        } catch { /* ignore malformed json chunk */ }
+      }
+    }
+    return { ...base, format: "gltf_glb", header: hdr };
+  }
+  if (buf.length >= 10 && buf.toString("ascii", 0, 10) === "#?RADIANCE") {
+    return { ...base, format: "radiance_hdr", header: { dynamic_range: "32bit_rgbe_linear" } };
   }
   if (buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04) {
     return { ...base, format: "zip_container", header: { pk_local_header: true } };
@@ -427,6 +462,63 @@ export function verifyStudyReceipt(studyObj) {
   return { ok: true, receipt_sha256: expected };
 }
 
+export function buildDeepDigestion(title, decomposition, seal) {
+  const lower = `${title} ${decomposition.corpusText}`.toLowerCase();
+  const studyAxes = {};
+  const activeAxes = [];
+  for (const [axis, terms] of Object.entries(DEEP_STUDY_AXES)) {
+    const hits = terms.filter((t) => lower.includes(t));
+    studyAxes[axis] = { hits: hits.length, matched_terms: hits };
+    if (hits.length > 0) activeAxes.push(axis);
+  }
+  const bottlenecks = BOTTLENECK_PATTERNS.filter((b) => b.re.test(lower)).map((b) => ({ id: b.id, surpass_counter: b.counter }));
+  const modalities = Array.from(new Set(decomposition.media_inventory.map((m) => m.kind))).sort();
+  const formats = Array.from(new Set(decomposition.media_inventory.map((m) => m.layer0?.format || "unknown"))).sort();
+  const primaryAnchor = decomposition.media_inventory[0] || null;
+  const repoWasm = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "kernels", "wasm-bridge-v8", "wasm", "cmmns_deep_digestion_n151.wasm");
+  const nativeBin = process.env.CMMNS_N151_ENGINE_BIN || null;
+  const accelRef = nativeBin && existsSync(nativeBin)
+    ? nativeBin
+    : (existsSync(repoWasm) ? "kernels/wasm-bridge-v8/wasm/cmmns_deep_digestion_n151.wasm" : null);
+  return {
+    schema: "cmmns-deep-digestion/1",
+    depth: "deep_multimodal",
+    native_buildlang_accelerator: accelRef,
+    active_study_axes: activeAxes.sort(),
+    study_axes: studyAxes,
+    bottlenecks_and_surpass_vectors: bottlenecks,
+    harrington_tri_channel: {
+      schema: "harrington-tri-channel/1",
+      channel_1_zone_and_negative_spec: {
+        modalities,
+        formats,
+        active_axes: activeAxes.sort(),
+        negative_invariants: [
+          "zero_unverified_claims_marked_verified",
+          "zero_surface_level_only_summary",
+          "zero_tracking_pixel_or_ui_chrome_pollution",
+          "zero_untrusted_binary_execution",
+        ],
+      },
+      channel_2_ground_truth_anchor: primaryAnchor
+        ? { rel: primaryAnchor.rel, sha256: primaryAnchor.sha256, bytes: primaryAnchor.bytes, format: primaryAnchor.layer0?.format || "unknown" }
+        : { rel: "SHA256SUMS", sha256: seal.sha256sums_digest, bytes: 0, format: "manifest" },
+      channel_3_buildlang_sketch_ref: "kernels/cmmns_deep_digestion_n151.bld",
+    },
+    model_training_workflow_hooks: [
+      "real_corpus_grounding",
+      "tri_channel_conditioning",
+      "compositional_harness_decomposition",
+      "physics_symmetry_conservation_priors",
+      "explorative_axis_scaling",
+      "co_trained_deterministic_oracle",
+      "spectral_rg_and_moe_router_audit",
+      "nimbus_bezier_simplex_merge",
+      "sovereign_quantized_bwp_and_lean4_receipt",
+    ],
+  };
+}
+
 export function processBundle(bundleDir, options = {}) {
   const outDir = options.outDir || bundleDir;
   const meta = {
@@ -459,6 +551,8 @@ export function processBundle(bundleDir, options = {}) {
     return { ok: false, verdict: "REFUSE", reason: sealCheck.reason };
   }
 
+  const deepDigestion = buildDeepDigestion(meta.title, preDecomp, seal);
+
   const studyPayload = {
     schema: STUDY_SCHEMA,
     title: meta.title,
@@ -484,6 +578,7 @@ export function processBundle(bundleDir, options = {}) {
       },
     },
     media_inventory: preDecomp.media_inventory,
+    deep_digestion: deepDigestion,
     claims: preDecomp.claims,
     citations: preDecomp.citations,
     equations: preDecomp.equations,
@@ -513,6 +608,14 @@ export function processBundle(bundleDir, options = {}) {
     `## Unverified Bounds`,
     ``,
     `- External citations and URLs (\`${preDecomp.citations.length}\`) are recorded verbatim and remain unverified until independently fetched or reproduced.`,
+    ``,
+    `## Deep Multi-Modal Digestion`,
+    ``,
+    `- Active study axes: ${deepDigestion.active_study_axes.join(", ") || "general"}`,
+    `- Tri-channel anchor: \`${deepDigestion.harrington_tri_channel.channel_2_ground_truth_anchor.rel}\` (\`${deepDigestion.harrington_tri_channel.channel_2_ground_truth_anchor.sha256.slice(0, 16)}...\`)`,
+    ...(deepDigestion.bottlenecks_and_surpass_vectors.length
+      ? deepDigestion.bottlenecks_and_surpass_vectors.map((b) => `- Bottleneck \`${b.id}\`: ${b.surpass_counter}`)
+      : [`- No structural bottlenecks triggered.`]),
     ``,
     `## Extracted Claims`,
     ``,

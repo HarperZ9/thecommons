@@ -1,6 +1,6 @@
 {
   "name": "cmmns",
-  "version": "3.13.0",
+  "version": "3.14.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -12,6 +12,7 @@
     "./schema/evidence.v1.json": "./schema/evidence.v1.json"
   },
   "bin": {
+    "thecommons": "bin/radar.mjs",
     "cmmns": "bin/radar.mjs",
     "daylight": "bin/radar.mjs",
     "daylight-commons": "bin/radar.mjs",
@@ -49,12 +50,12 @@
     "firefox-extension",
     "chrome-extension"
   ],
-  "homepage": "https://harperz9.github.io/cmmns/install.html",
+  "homepage": "https://harperz9.github.io/thecommons/install.html",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/HarperZ9/cmmns.git"
+    "url": "git+https://github.com/HarperZ9/thecommons.git"
   },
   "bugs": {
-    "url": "https://github.com/HarperZ9/cmmns/issues"
+    "url": "https://github.com/HarperZ9/thecommons/issues"
   }
 }

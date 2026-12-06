@@ -1,19 +1,19 @@
-# CMMNS (The Commons)
+# The Commons (CMMNS)
 
-> Site-agnostic browser extension (Chrome, Edge, Brave, Firefox 128+) and offline Node 22+ archival CLI (`v3.13.0`) for reply provenance, universal webpage capture (`cmmns.page/1`), case dossiers, and Web and AI provenance verification (`cmmns provenance verify`).
+> Site-agnostic browser extension (Chrome, Edge, Brave, Firefox 128+) and offline Node 22+ archival CLI (`v3.14.0`) for reply provenance, Discord channel archival, X Likes and Bookmarks hybrid scrolling, universal webpage deep media crawling (`cmmns.page/1`), BuildLang N151 WASM deep study digestion, case dossiers, and Web and AI provenance verification (`cmmns provenance verify`).
 
 - License: `AGPL-3.0-only` (code), `CC-BY-4.0` (data tables, catalogue, schemas, docs; full mapping in `REUSE.toml`)
 - Homepage: https://harperz9.github.io/cmmns.html
-- Install guide: https://harperz9.github.io/cmmns/install.html
-- How it works: https://harperz9.github.io/cmmns/how-it-works.html
-- Transparency & measured precision: https://harperz9.github.io/cmmns/transparency.html
-- Privacy policy: https://harperz9.github.io/cmmns/privacy.html
-- Repository: https://github.com/HarperZ9/cmmns
+- Install guide: https://harperz9.github.io/thecommons/install.html
+- How it works: https://harperz9.github.io/thecommons/how-it-works.html
+- Transparency & measured precision: https://harperz9.github.io/thecommons/transparency.html
+- Privacy policy: https://harperz9.github.io/thecommons/privacy.html
+- Repository: https://github.com/HarperZ9/thecommons
 
 ## One-Command Install (Fail-Closed SHA256SUMS)
 
-- Windows PowerShell: `irm https://raw.githubusercontent.com/HarperZ9/cmmns/main/install.ps1 | iex`
-- Linux / macOS: `curl -fsSL https://raw.githubusercontent.com/HarperZ9/cmmns/main/install.sh | sh`
+- Windows PowerShell: `irm https://raw.githubusercontent.com/HarperZ9/thecommons/main/install.ps1 | iex`
+- Linux / macOS: `curl -fsSL https://raw.githubusercontent.com/HarperZ9/thecommons/main/install.sh | sh`
 
 ## Key CLI Commands (Node 22+, Zero External Dependencies)
 

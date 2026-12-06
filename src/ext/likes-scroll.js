@@ -33,35 +33,69 @@ globalThis.PBLikesScroll = globalThis.PBLikesScroll || (() => {
       const t = (el.textContent || "").replace(/\s+/g, " ").trim();
       if (ERROR.test(t)) return t.slice(0, 160);
     }
-    const retry = [...doc.querySelectorAll('[role="button"], button')].find((b) => /^retry$/i.test((b.textContent || "").trim()));
+    const col = doc.querySelector('[data-testid="primaryColumn"]') || doc;
+    const retry = [...col.querySelectorAll('[role="button"], button')].find((b) => !b.closest("article") && /^retry$/i.test((b.textContent || "").trim()));
     return retry ? ((retry.closest("div") || retry).textContent || "Retry").replace(/\s+/g, " ").trim().slice(0, 160) : null;
+  }
+
+  // Finds the deepest scrollable container wrapping X's primary column when window scrolling is locked.
+  function scrollHost(doc = document) {
+    const col = doc.querySelector('[data-testid="primaryColumn"], main[role="main"], main');
+    for (let el = col; el && el !== doc.body && el !== doc.documentElement; el = el.parentElement) {
+      const cs = getComputedStyle(el);
+      if (/(auto|scroll)/.test(cs.overflowY || "") && el.scrollHeight > el.clientHeight + 40) return el;
+    }
+    return doc.scrollingElement || doc.documentElement;
+  }
+
+  function visibleStatusSignature(doc = document) {
+    const ids = [];
+    for (const a of doc.querySelectorAll('article a[href*="/status/"]')) {
+      const m = /\/status\/(\d+)/.exec(a.getAttribute("href") || "");
+      if (m && !ids.includes(m[1])) ids.push(m[1]);
+    }
+    return ids.slice(-8).join(",");
   }
 
   // Why to stop, or null. s: { stopped, error, idle }.
   function stopWhy(s) {
     if (s.stopped) return "Stop pressed";
     if (s.error) return `X showed "${s.error}", so CMMNS stopped to protect the account. Wait a while (an hour is safe), reload, and press Resume`;
-    if (s.idle >= 6) return "the end of the likes (nothing new loaded after six scrolls)";
+    if (s.idle >= 8) return "the end of the timeline (nothing new loaded after eight scrolls)";
     return null;
   }
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // o: { pace(), stopped(), paused(), pending() (saves waiting), seen() (posts found so far),
-  // resumeY (the checkpoint's scroll position) }. Resolves to why it stopped.
+  // onTick? (optional DOM fallback collector), resumeY (the checkpoint's scroll position) }.
   async function run(o) {
-    let idle = 0, n = 0, lastH = 0, lastSeen = -1;
+    let idle = 0, n = 0, lastH = 0, lastSeen = -1, lastSig = "";
     for (;;) {
       const why = stopWhy({ stopped: o.stopped(), error: errorShown(), idle });
       if (why) return why;
       // Paused, or the page's own saves are far behind: wait, scrolling nothing. Saving and scrolling
       // overlap: up to 12 posts may wait while the next page loads.
       if (o.paused() || o.pending() > 12) { await sleep(800); continue; }
-      const h = document.documentElement.scrollHeight, seen = o.seen();
-      idle = h === lastH && seen === lastSeen && o.pending() === 0 ? idle + 1 : 0;
-      lastH = h; lastSeen = seen;
+      if (typeof o.onTick === "function") try { o.onTick(); } catch { /* ignore */ }
+      const host = scrollHost();
+      const h = Math.max(document.documentElement.scrollHeight, host ? host.scrollHeight : 0);
+      const seen = o.seen(), sig = visibleStatusSignature();
+      const unchanged = h === lastH && seen === lastSeen && sig === lastSig && o.pending() === 0;
+      idle = unchanged ? idle + 1 : 0;
+      lastH = h; lastSeen = seen; lastSig = sig;
       const s = step(Math.random, n++, o.pace(), (o.resumeY || 0) > scrollY + innerHeight);
-      window.scrollBy({ top: Math.round(innerHeight * s.by), behavior: "smooth" });
-      await sleep(s.wait);
+      const dy = Math.max(240, Math.round(innerHeight * s.by));
+      const yBefore = window.scrollY;
+      window.scrollBy({ top: dy, behavior: "smooth" });
+      await sleep(350);
+      if (Math.abs(window.scrollY - yBefore) < 20 && host && host !== document.documentElement && host !== document.body) {
+        host.scrollTop += dy;
+        host.dispatchEvent(new Event("scroll", { bubbles: true }));
+      } else if (Math.abs(window.scrollY - yBefore) < 20) {
+        document.documentElement.scrollTop += dy;
+        window.dispatchEvent(new Event("scroll"));
+      }
+      await sleep(Math.max(300, s.wait - 350));
     }
   }
 

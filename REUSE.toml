@@ -1,6 +1,6 @@
 ﻿version = 1
-SPDX-PackageName = "CMMNS"
-SPDX-PackageDownloadLocation = "https://github.com/HarperZ9/cmmns"
+SPDX-PackageName = "The Commons (CMMNS)"
+SPDX-PackageDownloadLocation = "https://github.com/HarperZ9/thecommons"
 
 # Which licence covers which files. When several entries match a file, the last one wins.
 # Code is AGPL-3.0-only. Data, the catalogue, schemas and documentation are CC BY 4.0.

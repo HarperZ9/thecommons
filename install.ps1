@@ -7,7 +7,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Repo = "HarperZ9/cmmns"
+$Repo = "HarperZ9/thecommons"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 function Get-Sha256Hex([string]$Path) {

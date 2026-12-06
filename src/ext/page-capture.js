@@ -11,8 +11,8 @@ globalThis.PBPageCapture = globalThis.PBPageCapture || (() => {
   const SKIP = "nav, header, footer, aside, form, script, style, noscript, template, [role=navigation], [role=banner], [role=contentinfo], [aria-hidden=true], daylight-toast, .dc-dl";
   const ARTICLE = 'article, [itemprop="articleBody"], [role="article"]', MAIN = 'main, [role="main"]';
   const BLOCK = "p, div, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th, figcaption, section, article, dt, dd, summary";
-  const FILE_LINK = /\.(pdf|mp3|m4a|wav|flac|ogg|oga|opus|mp4|m4v|webm|mov|gif|png|jpe?g|webp|avif|svg|csv|tsv|json|jsonl|zip|parquet)(?:$|[?#])/i;
-  const TEXT_MAX = 500000, DEFAULT_MAX_FILES = 100;
+  const FILE_LINK = /\.(pdf|mp3|m4a|wav|flac|ogg|oga|opus|mp4|m4v|webm|mov|gif|png|jpe?g|webp|avif|svg|hdr|exr|glb|gltf|obj|stl|usdz|bvh|csv|tsv|json|jsonl|zip|parquet)(?:$|[?#])/i;
+  const TEXT_MAX = 500000, DEFAULT_MAX_FILES = 250;
   const abs = (u) => { try { return new URL(u, location.href).href; } catch { return null; } };
 
   function metas() {
@@ -72,27 +72,61 @@ globalThis.PBPageCapture = globalThis.PBPageCapture || (() => {
     return { text: out.map((s) => s.trim()).filter(Boolean).join("\n\n") || null, cut };
   }
 
-  // Pictures, videos, sounds and file links inside the block, each as a download target.
+  // Deep full-page media harvest: scans the whole document (not just one narrow article wrapper),
+  // resolves <picture>/<source srcset> max-res, lazy data-src/data-original attributes, CSS
+  // backgrounds, <video>/<audio>, direct file/3D/PDF/dataset links, Open Graph, and JSON-LD/data
+  // islands, then filters tiny UI icons/tracking GIFs via PB.filterAndCategorizeMedia.
   function mediaOf(root, within = null) {
-    const seen = new Set(), out = [];
-    const add = (t, alt, w, h) => {
-      const url = t && (t.url || (t.streams && t.streams[0] && t.streams[0].url)) || null, key = url || t.el;
-      if (!t || seen.has(key)) return;
-      seen.add(key);
-      out.push({ target: t, item: { kind: t.kind, url: url || t.poster || location.href, alt: alt || null, width: w || null, height: h || null, protected: t.protected || null, stream: !t.url && !!(t.streams || []).length, noUrl: !url } });
+    const scope = within ? root : document;
+    const raw = [];
+    const pushItem = (t, alt, w, h) => {
+      const url = t && (t.url || (t.streams && t.streams[0] && t.streams[0].url)) || null;
+      if (!t || !url) return;
+      raw.push({ target: t, item: { kind: t.kind, url: url || t.poster || location.href, alt: alt || null, width: w || null, height: h || null, protected: t.protected || null, stream: !t.url && !!(t.streams || []).length, noUrl: !url } });
     };
-    for (const el of root.querySelectorAll("img, video, audio")) {
+    for (const el of scope.querySelectorAll("img, video, audio")) {
       if (el.closest(SKIP) || (within && !within(el))) continue;
-      const r = el.getBoundingClientRect();
-      if (el.tagName === "IMG" && (Math.max(r.width, el.naturalWidth || 0) < 64 || /^data:/i.test(el.currentSrc || el.src || ""))) continue;
-      add(PBQuickResolve.fromElementPlain(el), el.alt || el.getAttribute("aria-label"), el.naturalWidth || el.videoWidth, el.naturalHeight || el.videoHeight);
+      if (el.tagName === "IMG") {
+        const lazy = el.getAttribute("data-original") || el.getAttribute("data-full-src") || el.getAttribute("data-lazy-src") || el.getAttribute("data-src");
+        const resolved = PBQuickResolve.fromElementPlain(el);
+        const url = (resolved && resolved.url) || abs(lazy || el.currentSrc || el.src);
+        if (!url || /^data:/i.test(url)) continue;
+        pushItem({ ...(resolved || { kind: /\.gif(?:$|[?#])/i.test(url) ? "gif" : "image", el }), url }, el.alt || el.getAttribute("aria-label"), Math.max(el.naturalWidth || 0, el.width || 0), Math.max(el.naturalHeight || 0, el.height || 0));
+      } else {
+        pushItem(PBQuickResolve.fromElementPlain(el), el.alt || el.getAttribute("aria-label"), el.videoWidth, el.videoHeight);
+      }
     }
-    for (const a of root.querySelectorAll("a[href]")) {
+    for (const a of scope.querySelectorAll("a[href]")) {
       const url = abs(a.getAttribute("href"));
       if (!url || !/^https?:/i.test(url) || a.closest(SKIP) || (within && !within(a)) || !(a.hasAttribute("download") || FILE_LINK.test(url))) continue;
-      add({ kind: PB.mediaKindOf("", url) || "file", url, link: true }, (a.textContent || "").trim().slice(0, 200), null, null);
+      pushItem({ kind: PB.mediaKindOf("", url) || "file", url, link: true }, (a.textContent || "").trim().slice(0, 200), null, null);
     }
-    return out.slice(0, 500);
+    if (!within) {
+      let bgCount = 0;
+      for (const el of document.querySelectorAll("div, section, figure, main, article")) {
+        if (++bgCount > 1500) break;
+        const bg = getComputedStyle(el).backgroundImage;
+        if (!bg || bg === "none" || !bg.includes("url(")) continue;
+        const r = el.getBoundingClientRect();
+        if (Math.max(r.width, r.height) < 128) continue;
+        for (const m of bg.matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
+          const u = abs(m[1]);
+          if (u && /^https?:/i.test(u)) pushItem({ kind: /\.gif(?:$|[?#])/i.test(u) ? "gif" : "image", url: u, background: true }, null, Math.round(r.width), Math.round(r.height));
+        }
+      }
+      for (const m of document.querySelectorAll('meta[property="og:image"], meta[property="og:video"], meta[name="twitter:image"]')) {
+        const u = abs(m.getAttribute("content"));
+        if (u && /^https?:/i.test(u)) pushItem({ kind: /video/i.test(m.getAttribute("property") || "") ? "video" : "image", url: u }, document.title, null, null);
+      }
+    }
+    const targetByUrl = new Map();
+    for (const r of raw) if (r.item.url && !targetByUrl.has(r.item.url)) targetByUrl.set(r.item.url, r.target);
+    if (PB.filterAndCategorizeMedia) {
+      const { kept } = PB.filterAndCategorizeMedia(raw.map((r) => r.item), { includeSmall: false, minSide: 128, preserveOrder: true });
+      return kept.slice(0, 500).map((it) => ({ target: targetByUrl.get(it.url) || { kind: it.kind, url: it.url }, item: it }));
+    }
+    const seen = new Set();
+    return raw.filter((r) => !seen.has(r.item.url) && seen.add(r.item.url)).slice(0, 500);
   }
 
   const linksOf = (root) => [...new Set([...root.querySelectorAll("a[href]")].filter((a) => !a.closest(SKIP)).map((a) => abs(a.getAttribute("href"))).filter((u) => u && /^https?:/i.test(u)))].slice(0, 1000);

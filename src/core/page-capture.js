@@ -6,7 +6,7 @@
 // Nothing here makes a request, and nothing here reads beyond what the page stated.
 
 // Site readers that write their own record. Every other save is "article" or "generic".
-export const SITE_ADAPTERS = Object.freeze(["x", "reddit", "youtube", "instagram"]);
+export const SITE_ADAPTERS = Object.freeze(["x", "reddit", "youtube", "instagram", "discord"]);
 export const adapterOf = (site, adapter = null) => (adapter ? String(adapter).slice(0, 40) : SITE_ADAPTERS.includes(site) ? site : "generic");
 
 const ARTICLE_TYPES = /^(Article|NewsArticle|BlogPosting|ScholarlyArticle|Report|TechArticle|OpinionNewsArticle|ReportageNewsArticle|AnalysisNewsArticle|LiveBlogPosting|SocialMediaPosting)$/;

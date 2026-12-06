@@ -4,7 +4,7 @@
 globalThis.PBSaveUi = (() => {
   "use strict";
   const { el } = PBPages;
-  const KIND = { image: "Image", gif: "GIF", video: "Video", audio: "Audio" };
+  const KIND = { image: "Image", gif: "GIF", video: "Video", audio: "Audio", document: "Paper/Doc", model3d: "3D/HDRI", dataset: "Dataset" };
 
   function preview(item) {
     const url = item.kind === "video" ? item.poster : item.url;
@@ -20,11 +20,13 @@ globalThis.PBSaveUi = (() => {
   }
 
   function facts(item) {
-    const bits = [KIND[item.kind] || "Media"];
+    const bits = [KIND[item.category] || KIND[item.kind] || "Media"];
     if (item.width && item.height) bits.push(`${item.width} by ${item.height}`);
     if (item.duration) bits.push(`${item.duration} s`);
+    if (item.source) bits.push(item.source);
     if (!item.url && item.streams && item.streams.length) bits.push(item.streams[item.streams.length - 1].type === "hls" ? "HLS stream" : "DASH stream");
     if (item.background) bits.push("page background");
+    if (item.noise) bits.push(`filtered (${item.noiseReason || "small"})`);
     return bits.join(", ");
   }
 

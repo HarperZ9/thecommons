@@ -14012,7 +14012,7 @@ const M_page_capture = (() => {
 // Nothing here makes a request, and nothing here reads beyond what the page stated.
 
 // Site readers that write their own record. Every other save is "article" or "generic".
-const SITE_ADAPTERS = Object.freeze(["x", "reddit", "youtube", "instagram"]);
+const SITE_ADAPTERS = Object.freeze(["x", "reddit", "youtube", "instagram", "discord"]);
 const adapterOf = (site, adapter = null) => (adapter ? String(adapter).slice(0, 40) : SITE_ADAPTERS.includes(site) ? site : "generic");
 
 const ARTICLE_TYPES = /^(Article|NewsArticle|BlogPosting|ScholarlyArticle|Report|TechArticle|OpinionNewsArticle|ReportageNewsArticle|AnalysisNewsArticle|LiveBlogPosting|SocialMediaPosting)$/;
@@ -14978,11 +14978,11 @@ const { metaName, postTag, savePath } = M_media_meta;
 
 const SUPPORTED_SITES = Object.freeze([
   "x", "reddit", "youtube", "bluesky", "hackernews", "arxiv", "github",
-  "instagram", "mastodon", "threads", "tiktok", "facebook",
+  "instagram", "mastodon", "threads", "tiktok", "facebook", "discord",
 ]);
-const MEDIA_KINDS = Object.freeze(["whitepaper", "audio", "video", "image", "post"]);
+const MEDIA_KINDS = Object.freeze(["whitepaper", "audio", "video", "image", "model3d", "dataset", "post"]);
 const TYPE_SUBFOLDERS = Object.freeze({
-  whitepaper: "papers", audio: "audio", video: "video", image: "images", post: "posts",
+  whitepaper: "papers", audio: "audio", video: "video", image: "images", model3d: "models", dataset: "datasets", post: "posts",
 });
 const WORKFLOW_HINTS = Object.freeze(["civic_audit", "distill_media", "research_verify"]);
 
@@ -14999,13 +14999,16 @@ const SITE_RULES = [
   ["tiktok", /(^|\.)(tiktok\.com|tiktokcdn\.com)$/i],
   ["facebook", /(^|\.)(facebook\.com|fb\.com|fbcdn\.net)$/i],
   ["mastodon", /(^|\.)(mastodon\.\w+|hachyderm\.io|fosstodon\.org|infosec\.exchange)$/i],
+  ["discord", /(^|\.)(discord\.com|discordapp\.com|discordapp\.net|discord\.gg)$/i],
 ];
 
 const PAPER_HOSTS = /(^|\.)(arxiv\.org|ar5iv\.labs\.arxiv\.org|biorxiv\.org|medrxiv\.org|openreview\.net|aclanthology\.org|zenodo\.org|doi\.org|semanticscholar\.org)$/i;
-const CIVIC_SITES = new Set(["x", "reddit", "youtube", "bluesky", "hackernews", "instagram", "mastodon", "threads", "tiktok", "facebook"]);
+const CIVIC_SITES = new Set(["x", "reddit", "youtube", "bluesky", "hackernews", "instagram", "mastodon", "threads", "tiktok", "facebook", "discord"]);
 const AUDIO_EXT = /^(wav|flac|mp3|m4a|ogg|oga|opus|aac|weba)$/i;
 const VIDEO_EXT = /^(mp4|m4v|webm|mov|mkv|ts|avi|ogv)$/i;
-const IMAGE_EXT = /^(jpg|jpeg|jfif|png|webp|gif|avif|heic|heif|svg|bmp|tif|tiff|jxl|ico)$/i;
+const IMAGE_EXT = /^(jpg|jpeg|jfif|png|webp|gif|avif|heic|heif|svg|bmp|tif|tiff|jxl|ico|hdr|exr)$/i;
+const MODEL3D_EXT = /^(glb|gltf|obj|stl|fbx|usdz|ply|bvh|dae)$/i;
+const DATASET_EXT = /^(csv|tsv|json|jsonl|parquet|zip|tar|gz|zst|wasm|bld)$/i;
 
 function hostOf(urlOrHost) {
   const s = String(urlOrHost || "").trim();
@@ -15048,6 +15051,8 @@ function classifyMediaKind({ url = "", mime = "", ext = "", kind = "", site = ""
   if (k === "whitepaper" || k === "paper" || isPaperSignal(url, h, m, e, page)) return "whitepaper";
   if (k === "audio" || m.startsWith("audio/") || AUDIO_EXT.test(e)) return "audio";
   if (k === "video" || m.startsWith("video/") || VIDEO_EXT.test(e) || classifySite(url || site) === "youtube") return "video";
+  if (k === "model3d" || k === "3d" || m.startsWith("model/") || MODEL3D_EXT.test(e)) return "model3d";
+  if (k === "dataset" || DATASET_EXT.test(e)) return "dataset";
   if (k === "image" || k === "gif" || m.startsWith("image/") || IMAGE_EXT.test(e)) return "image";
   return "post";
 }
@@ -15085,10 +15090,10 @@ function dedupKeyOf(meta = {}, { sha256 = null, mediaUrl = null } = {}) {
 
 function deriveWorkflowHints({ mediaKind = "post", sourceSite = "generic", meta = {}, links = [] } = {}) {
   const hints = new Set();
-  if (mediaKind === "audio" || mediaKind === "video" || mediaKind === "image") hints.add("distill_media");
+  if (mediaKind === "audio" || mediaKind === "video" || mediaKind === "image" || mediaKind === "model3d") hints.add("distill_media");
   const allLinks = [meta.postUrl, meta.pageUrl, meta.mediaUrl, ...(meta.links || []), ...(links || [])].filter(Boolean).map(String);
   const hasResearchLink = allLinks.some((u) => PAPER_HOSTS.test(hostOf(u)) || /(^|\.)github\.com$/i.test(hostOf(u)));
-  if (mediaKind === "whitepaper" || sourceSite === "arxiv" || sourceSite === "github" || hasResearchLink) hints.add("research_verify");
+  if (mediaKind === "whitepaper" || mediaKind === "dataset" || mediaKind === "model3d" || sourceSite === "arxiv" || sourceSite === "github" || hasResearchLink) hints.add("research_verify");
   if (mediaKind === "post" || CIVIC_SITES.has(sourceSite)) hints.add("civic_audit");
   return [...hints].sort();
 }
@@ -15137,6 +15142,118 @@ function planStreamlinedDownload({
 }
 
 return { SUPPORTED_SITES, MEDIA_KINDS, TYPE_SUBFOLDERS, WORKFLOW_HINTS, classifySite, classifyMediaKind, subfolderForKind, dedupKeyOf, deriveWorkflowHints, sidecarRoutingMeta, sanitizeFilename, planStreamlinedDownload };
+})();
+
+// ---- media-filter.js
+const M_media_filter = (() => {
+// SPDX-FileCopyrightText: 2026 Zain Dana Harper and the CMMNS contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// Deterministic arbitrary-site media noise filter, resolution deduplicator, category classifier,
+// and deep digestion pre-scorer. Pure ES module (zero DOM, zero I/O). Keeps high-resolution
+// website media (images, videos, audio, PDFs, 3D meshes/HDRIs, datasets) while filtering out
+// tracking pixels, UI icons, favicons, and tiny spinner GIFs by default.
+
+const TRACKER_RE = /(?:^|[/?._-])(pixel|beacon|spacer|blank|transparent|1x1|clear|tracking|telemetry|analytics|doubleclick|googlesyndication|adservice|favicon|apple-touch-icon|spinner|loader|loading|throbber|emoji|twemoji|badge-icon|role-icon)(?:$|[/?._-])/i;
+const DOC_RE = /\.(pdf|epub|tex|bib|docx|rtf)(?:$|[?#])/i;
+const MODEL3D_RE = /\.(glb|gltf|obj|stl|fbx|usdz|ply|bvh|dae|hdr|exr)(?:$|[?#])/i;
+const DATASET_RE = /\.(csv|tsv|json|jsonl|parquet|zip|tar|gz|zst|wasm|bld)(?:$|[?#])/i;
+const VIDEO_RE = /\.(mp4|m4v|webm|mov|mkv|ogv|m3u8|mpd)(?:$|[?#])/i;
+const AUDIO_RE = /\.(wav|flac|mp3|m4a|ogg|oga|opus|aac|weba)(?:$|[?#])/i;
+const GIF_RE = /\.gif(?:$|[?#])/i;
+const IMAGE_RE = /\.(png|jpe?g|jfif|webp|avif|svg|bmp|tiff?|heic|heif|jxl)(?:$|[?#])/i;
+
+const ARBITRARY_CATEGORIES = Object.freeze([
+  "image", "video", "audio", "document", "model3d", "dataset", "gif",
+]);
+
+function categorizeArbitraryMedia(item = {}) {
+  const url = String(item.url || (item.streams && item.streams[0] && item.streams[0].url) || "");
+  const kind = String(item.kind || "").toLowerCase();
+  if (kind === "document" || kind === "whitepaper" || DOC_RE.test(url)) return "document";
+  if (kind === "model3d" || MODEL3D_RE.test(url)) return "model3d";
+  if (kind === "dataset" || DATASET_RE.test(url)) return "dataset";
+  if (kind === "video" || VIDEO_RE.test(url) || (item.streams && item.streams.length)) return "video";
+  if (kind === "audio" || AUDIO_RE.test(url)) return "audio";
+  if (kind === "gif" || GIF_RE.test(url)) return "gif";
+  if (kind === "image" || IMAGE_RE.test(url)) return "image";
+  return "image";
+}
+
+function isNoiseMedia(item = {}, { minSide = 128 } = {}) {
+  const url = String(item.url || "");
+  if (!url && !(item.streams && item.streams.length)) return { noise: true, reason: "missing_url" };
+  if (/^data:image\/(?:gif|svg\+xml);base64,/i.test(url) && url.length < 1024) {
+    return { noise: true, reason: "inline_ui_placeholder" };
+  }
+  if (TRACKER_RE.test(url)) return { noise: true, reason: "tracker_or_ui_chrome" };
+  const cat = categorizeArbitraryMedia(item);
+  if (cat === "video" || cat === "audio" || cat === "document" || cat === "model3d" || cat === "dataset") {
+    return { noise: false, reason: null };
+  }
+  const w = Number(item.width) || 0, h = Number(item.height) || 0;
+  if (w > 0 && h > 0) {
+    if (w <= 4 && h <= 4) return { noise: true, reason: "tracking_pixel" };
+    if (cat === "gif" && Math.max(w, h) < minSide) return { noise: true, reason: "tiny_ui_gif" };
+    if (Math.max(w, h) < minSide) return { noise: true, reason: "small_ui_icon" };
+  }
+  if (cat === "gif" && /(?:icon|emoji|smil|emot|avatar|button|badge|arrow|bullet)/i.test(url)) {
+    return { noise: true, reason: "ui_gif_chrome" };
+  }
+  return { noise: false, reason: null };
+}
+
+// Normalizes an image URL stem by stripping resize query params and suffix dimensions (-300x200)
+// so we keep the highest-resolution candidate instead of saving duplicate thumbnails.
+function canonicalMediaStem(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || ""));
+    const cleanPath = u.pathname.replace(/-\d{2,4}x\d{2,4}(?=\.[a-z0-9]+$)/i, "").replace(/\/(?:thumb|thumbs|small|medium|preview)\//i, "/");
+    return `${u.origin}${cleanPath}`.toLowerCase();
+  } catch {
+    return String(rawUrl || "").toLowerCase();
+  }
+}
+
+function qualityScore(item) {
+  const cat = categorizeArbitraryMedia(item);
+  const w = Number(item.width) || 0, h = Number(item.height) || 0;
+  const area = w * h;
+  const catBoost = cat === "video" ? 5e7 : cat === "model3d" ? 4.5e7 : cat === "document" ? 4e7 : cat === "audio" ? 3.5e7 : cat === "dataset" ? 3e7 : cat === "image" ? 1e7 : 1e5;
+  const srcBoost = /orig|full|large|max|2048|4096|raw|hd/i.test(String(item.url || "")) ? 2e6 : 0;
+  return catBoost + area + srcBoost;
+}
+
+function filterAndCategorizeMedia(items = [], { includeSmall = false, minSide = 128, categories = null, preserveOrder = false } = {}) {
+  const byStem = new Map();
+  const filteredNoise = [];
+  const allowed = Array.isArray(categories) && categories.length ? new Set(categories) : null;
+
+  for (const raw of items || []) {
+    if (!raw) continue;
+    const category = categorizeArbitraryMedia(raw);
+    const check = isNoiseMedia(raw, { minSide });
+    const enriched = { ...raw, category, noise: check.noise, noiseReason: check.reason, score: qualityScore(raw) };
+    if (check.noise && !includeSmall) {
+      filteredNoise.push(enriched);
+      continue;
+    }
+    if (allowed && !allowed.has(category)) continue;
+    const key = raw.url ? canonicalMediaStem(raw.url) : (raw.streams && raw.streams[0] && raw.streams[0].url) || raw.poster;
+    if (!key) continue;
+    const prev = byStem.get(key);
+    if (!prev || enriched.score > prev.score) byStem.set(key, enriched);
+  }
+
+  const vals = [...byStem.values()];
+  const kept = preserveOrder ? vals : vals.sort((a, b) => b.score - a.score);
+  const countsByCategory = {};
+  for (const c of ARBITRARY_CATEGORIES) countsByCategory[c] = 0;
+  for (const it of kept) countsByCategory[it.category] = (countsByCategory[it.category] || 0) + 1;
+  return { kept, filteredNoise, countsByCategory };
+}
+
+return { ARBITRARY_CATEGORIES, categorizeArbitraryMedia, isNoiseMedia, canonicalMediaStem, filterAndCategorizeMedia };
 })();
 
 // ---- engagement-series.js
@@ -15473,6 +15590,7 @@ const { postMeta, metaName } = M_media_meta;
 
 const LIKES_FORMAT = "cmmns.likes/1";
 const LIKES_SOURCE = "x-likes";
+const BOOKMARKS_SOURCE = "x-bookmarks";
 const MANIFEST_SEQ_KEY = "pb.likes.manifestSeq.v1";
 const MANIFEST_FILE_RE = /^manifest(?:-[A-Za-z0-9_-]+)?\.jsonl$/i;
 const STAGES = Object.freeze(["parse", "pick", "dedupe", "name", "fetch", "hash", "sidecar"]);
@@ -15508,8 +15626,7 @@ function nextManifestSeq(storedSeq = 0, existingNames = []) {
 }
 
 // Is this X's likes list? By address (x.com/i/history/likes since October 2026, x.com/<user>/likes
-// before), else by the page's structure: the History title with a selected Likes tab, so a future move
-// of the address does not break it. Returns { site, kind, user } or null.
+// before), else by the page's structure: the History title with a selected Likes tab.
 function likesRoute(href, page = {}) {
   let u;
   try { u = new URL(href); } catch { return null; }
@@ -15519,6 +15636,21 @@ function likesRoute(href, page = {}) {
   if (parts.length === 2 && parts[1] === "likes" && /^[A-Za-z0-9_]{1,15}$/.test(parts[0]) && parts[0] !== "i") return { site: "x", kind: "likes", user: parts[0] };
   const tab = String(page.selectedTab || "").trim().toLowerCase();
   if (/^history\b/i.test(String(page.title || "")) && tab === "likes") return { site: "x", kind: "likes", user: null };
+  return null;
+}
+
+// Unified X Likes + Bookmarks collector route (x.com/i/history/likes, x.com/<user>/likes,
+// x.com/i/bookmarks, x.com/i/bookmarks/<folder>, or Bookmarks title/tab).
+function xCollectionRoute(href, page = {}) {
+  const like = likesRoute(href, page);
+  if (like) return like;
+  let u;
+  try { u = new URL(href); } catch { return null; }
+  if (!/^(x|twitter|mobile\.x|mobile\.twitter)\.com$/.test(u.hostname.replace(/^www\./, ""))) return null;
+  const parts = u.pathname.split("/").filter(Boolean);
+  if (parts[0] === "i" && parts[1] === "bookmarks") return { site: "x", kind: "bookmarks", user: null, folderId: parts[2] || null };
+  const tab = String(page.selectedTab || "").trim().toLowerCase();
+  if (/^bookmarks\b/i.test(String(page.title || "")) || tab === "bookmarks") return { site: "x", kind: "bookmarks", user: null, folderId: null };
   return null;
 }
 
@@ -15637,7 +15769,7 @@ function savesFilter(front, { likes = false, liked = null, since = "", until = "
   return !(since && day < since) && !(until && day > until);
 }
 
-return { LIKES_FORMAT, LIKES_SOURCE, MANIFEST_SEQ_KEY, MANIFEST_FILE_RE, STAGES, parseManifestSeq, manifestFilename, nextManifestSeq, likesRoute, parseLikes, pickLikeFile, postKey, isKnown, likeMeta, fileName, sidecarName, manifestLine, streamsOf, noVideoNote, manifestText, parseManifest, parseArchiveLikes, missingLikes, likesState, checkpoint, resumable, admit, stageClock, savesFilter };
+return { LIKES_FORMAT, LIKES_SOURCE, BOOKMARKS_SOURCE, MANIFEST_SEQ_KEY, MANIFEST_FILE_RE, STAGES, parseManifestSeq, manifestFilename, nextManifestSeq, likesRoute, xCollectionRoute, parseLikes, pickLikeFile, postKey, isKnown, likeMeta, fileName, sidecarName, manifestLine, streamsOf, noVideoNote, manifestText, parseManifest, parseArchiveLikes, missingLikes, likesState, checkpoint, resumable, admit, stageClock, savesFilter };
 })();
 
 // ---- likes-sync.js
@@ -19739,5 +19871,5 @@ function exportAuditInput(files = []) {
 return { SELF_AUDIT_NOT_CHECKED, SELF_AUDIT_REFUSED, ownedProfile, postingClock, selfAudit, exportAuditInput };
 })();
 
-globalThis.PB = Object.freeze({ ...M_precision, ...M_places, ...M_confusables_data, ...M_confusables, ...M_lookalike_outlets, ...M_lookalike, ...M_brands, ...M_similarity, ...M_mismatch, ...M_reddit, ...M_pattern, ...M_flags, ...M_lexicon, ...M_rhetoric_util, ...M_lexicon_fr, ...M_rhetoric_fr, ...M_lexicon_es, ...M_rhetoric_es, ...M_lexicon_de, ...M_rhetoric_de, ...M_lexicon_pt, ...M_rhetoric_pt, ...M_lexicon_it, ...M_rhetoric_it, ...M_rhetoric_mention, ...M_lexicon_ar, ...M_rhetoric_ar, ...M_lexicon_ru, ...M_rhetoric_ru, ...M_lexicon_uk, ...M_rhetoric_uk, ...M_lexicon_zh, ...M_rhetoric_zh, ...M_lexicon_hi, ...M_rhetoric_hi, ...M_lexicon_derived, ...M_rhetoric_derived, ...M_theories_coercion, ...M_theories, ...M_rhetoric_groups, ...M_rhetoric, ...M_measured, ...M_measured_langs, ...M_persuasion_cues, ...M_persuasion, ...M_reading_lists, ...M_reading_pressure, ...M_reading_cues, ...M_reading_weights, ...M_reading_inflection, ...M_reading_measured, ...M_reading, ...M_framing, ...M_report, ...M_about, ...M_meta, ...M_bsky, ...M_fedi, ...M_owners, ...M_xdata, ...M_machine, ...M_threadkey, ...M_network, ...M_ytdata, ...M_timing, ...M_reply_timeline, ...M_thread_save, ...M_baselines_bins, ...M_baselines_data, ...M_techniques_data, ...M_baselines, ...M_pace, ...M_langs, ...M_state, ...M_ops, ...M_backing, ...M_cloned, ...M_trail, ...M_crosslang, ...M_flooding, ...M_swarming, ...M_campaign_baselines_data, ...M_campaign_text, ...M_campaign_shape, ...M_campaign_sample, ...M_campaign_quotes, ...M_campaign_overlap, ...M_campaign_platforms, ...M_campaign, ...M_receipt, ...M_evidence_github, ...M_evidence_domain, ...M_evidence_ads, ...M_evidence_ledger, ...M_evidence_fetch, ...M_evidence_seal, ...M_chain, ...M_history, ...M_claims, ...M_cbor, ...M_jumbf, ...M_der, ...M_aimeta, ...M_c2pa_verify, ...M_c2pa, ...M_c2pa_pki, ...M_c2pa_revocation, ...M_c2pa_weaknesses, ...M_c2pa_badge, ...M_c2pa_report, ...M_mediacheck, ...M_survival, ...M_keyframes, ...M_graph, ...M_feed, ...M_sig, ...M_evidence, ...M_hosts, ...M_packs, ...M_packs_content, ...M_pack_keys, ...M_sites, ...M_outlets, ...M_feeds, ...M_feedfetch, ...M_coverage, ...M_health, ...M_generic, ...M_media_bytes, ...M_media_webm, ...M_media_ogg, ...M_media_mp4_boxes, ...M_media_mp4, ...M_media_gif_lzw, ...M_media_gif, ...M_media_read, ...M_media_xml, ...M_media_hls, ...M_media_dash, ...M_media_protect, ...M_media_collect, ...M_media_name, ...M_media_pick, ...M_media_gif_encode, ...M_media_demux, ...M_media_assemble, ...M_capture_thread, ...M_url_clean, ...M_video_transcript, ...M_video_bundle, ...M_instagram_data, ...M_page_capture, ...M_media_meta, ...M_sidecar_receipt, ...M_web_ai_provenance, ...M_download_route, ...M_engagement_series, ...M_library, ...M_likes, ...M_likes_sync, ...M_media_embed, ...M_media_card, ...M_media_thread, ...M_claim_checks, ...M_capture, ...M_discourse_sheets, ...M_board, ...M_board_html, ...M_clean_util, ...M_clean_icc, ...M_clean_image, ...M_clean_av, ...M_clean_pdf, ...M_clean_zip, ...M_clean, ...M_adblock, ...M_catalogue_data, ...M_catalogue_links, ...M_definitions, ...M_settings, ...M_families, ...M_feedback, ...M_claims_parts, ...M_learn, ...M_imagetext, ...M_api_words, ...M_api_data, ...M_api_site, ...M_api_post, ...M_api_thread, ...M_api_media, ...M_api, ...M_bundle_verify, ...M_evidence_bundle, ...M_signing, ...M_head, ...M_import_html, ...M_import_exports, ...M_import_json, ...M_import_car, ...M_imports, ...M_self_audit });
+globalThis.PB = Object.freeze({ ...M_precision, ...M_places, ...M_confusables_data, ...M_confusables, ...M_lookalike_outlets, ...M_lookalike, ...M_brands, ...M_similarity, ...M_mismatch, ...M_reddit, ...M_pattern, ...M_flags, ...M_lexicon, ...M_rhetoric_util, ...M_lexicon_fr, ...M_rhetoric_fr, ...M_lexicon_es, ...M_rhetoric_es, ...M_lexicon_de, ...M_rhetoric_de, ...M_lexicon_pt, ...M_rhetoric_pt, ...M_lexicon_it, ...M_rhetoric_it, ...M_rhetoric_mention, ...M_lexicon_ar, ...M_rhetoric_ar, ...M_lexicon_ru, ...M_rhetoric_ru, ...M_lexicon_uk, ...M_rhetoric_uk, ...M_lexicon_zh, ...M_rhetoric_zh, ...M_lexicon_hi, ...M_rhetoric_hi, ...M_lexicon_derived, ...M_rhetoric_derived, ...M_theories_coercion, ...M_theories, ...M_rhetoric_groups, ...M_rhetoric, ...M_measured, ...M_measured_langs, ...M_persuasion_cues, ...M_persuasion, ...M_reading_lists, ...M_reading_pressure, ...M_reading_cues, ...M_reading_weights, ...M_reading_inflection, ...M_reading_measured, ...M_reading, ...M_framing, ...M_report, ...M_about, ...M_meta, ...M_bsky, ...M_fedi, ...M_owners, ...M_xdata, ...M_machine, ...M_threadkey, ...M_network, ...M_ytdata, ...M_timing, ...M_reply_timeline, ...M_thread_save, ...M_baselines_bins, ...M_baselines_data, ...M_techniques_data, ...M_baselines, ...M_pace, ...M_langs, ...M_state, ...M_ops, ...M_backing, ...M_cloned, ...M_trail, ...M_crosslang, ...M_flooding, ...M_swarming, ...M_campaign_baselines_data, ...M_campaign_text, ...M_campaign_shape, ...M_campaign_sample, ...M_campaign_quotes, ...M_campaign_overlap, ...M_campaign_platforms, ...M_campaign, ...M_receipt, ...M_evidence_github, ...M_evidence_domain, ...M_evidence_ads, ...M_evidence_ledger, ...M_evidence_fetch, ...M_evidence_seal, ...M_chain, ...M_history, ...M_claims, ...M_cbor, ...M_jumbf, ...M_der, ...M_aimeta, ...M_c2pa_verify, ...M_c2pa, ...M_c2pa_pki, ...M_c2pa_revocation, ...M_c2pa_weaknesses, ...M_c2pa_badge, ...M_c2pa_report, ...M_mediacheck, ...M_survival, ...M_keyframes, ...M_graph, ...M_feed, ...M_sig, ...M_evidence, ...M_hosts, ...M_packs, ...M_packs_content, ...M_pack_keys, ...M_sites, ...M_outlets, ...M_feeds, ...M_feedfetch, ...M_coverage, ...M_health, ...M_generic, ...M_media_bytes, ...M_media_webm, ...M_media_ogg, ...M_media_mp4_boxes, ...M_media_mp4, ...M_media_gif_lzw, ...M_media_gif, ...M_media_read, ...M_media_xml, ...M_media_hls, ...M_media_dash, ...M_media_protect, ...M_media_collect, ...M_media_name, ...M_media_pick, ...M_media_gif_encode, ...M_media_demux, ...M_media_assemble, ...M_capture_thread, ...M_url_clean, ...M_video_transcript, ...M_video_bundle, ...M_instagram_data, ...M_page_capture, ...M_media_meta, ...M_sidecar_receipt, ...M_web_ai_provenance, ...M_download_route, ...M_media_filter, ...M_engagement_series, ...M_library, ...M_likes, ...M_likes_sync, ...M_media_embed, ...M_media_card, ...M_media_thread, ...M_claim_checks, ...M_capture, ...M_discourse_sheets, ...M_board, ...M_board_html, ...M_clean_util, ...M_clean_icc, ...M_clean_image, ...M_clean_av, ...M_clean_pdf, ...M_clean_zip, ...M_clean, ...M_adblock, ...M_catalogue_data, ...M_catalogue_links, ...M_definitions, ...M_settings, ...M_families, ...M_feedback, ...M_claims_parts, ...M_learn, ...M_imagetext, ...M_api_words, ...M_api_data, ...M_api_site, ...M_api_post, ...M_api_thread, ...M_api_media, ...M_api, ...M_bundle_verify, ...M_evidence_bundle, ...M_signing, ...M_head, ...M_import_html, ...M_import_exports, ...M_import_json, ...M_import_car, ...M_imports, ...M_self_audit });
 })();

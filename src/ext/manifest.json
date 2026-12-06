@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "CMMNS",
-  "version": "3.13.0",
+  "version": "3.14.0",
   "description": "See the evidence behind social media replies: where accounts are based, coordination and fact-checks, each with its source.",
-  "homepage_url": "https://github.com/HarperZ9/cmmns",
+  "homepage_url": "https://github.com/HarperZ9/thecommons",
   "icons": {
     "16": "icons/radar-16.png",
     "32": "icons/radar-32.png",
@@ -32,7 +32,10 @@
     "https://bsky.app/*",
     "https://www.threads.com/*",
     "https://www.threads.net/*",
-    "https://www.tiktok.com/*"
+    "https://www.tiktok.com/*",
+    "https://discord.com/*",
+    "https://ptb.discord.com/*",
+    "https://canary.discord.com/*"
   ],
   "background": {
     "service_worker": "background.js",
@@ -126,7 +129,10 @@
         "https://bsky.app/*",
         "https://www.threads.com/*",
         "https://www.threads.net/*",
-        "https://www.tiktok.com/*"
+        "https://www.tiktok.com/*",
+        "https://discord.com/*",
+        "https://ptb.discord.com/*",
+        "https://canary.discord.com/*"
       ],
       "js": [
         "core.bundle.js",
@@ -188,6 +194,7 @@
         "likes.js",
         "likes-scroll.js",
         "likes-ui.js",
+        "discord-ui.js",
         "track.js",
         "content.js"
       ],

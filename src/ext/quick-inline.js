@@ -6,7 +6,7 @@
 // opens the post by accident. Turned off in the settings.
 (() => {
   "use strict";
-  if (!globalThis.PBQuickSites || !(PBQuickSites.isX || PBQuickSites.isReddit)) return;
+  if (!globalThis.PBQuickSites || !(PBQuickSites.isX || PBQuickSites.isReddit || PBQuickSites.isDiscord)) return;
   const MARK = "data-dc-dl";
   // Buttons left by a script from before an update can no longer save; this script draws its own.
   for (const old of document.querySelectorAll(".dc-dl")) (old.closest(".dc-dl-cell") || old).remove();
@@ -132,12 +132,24 @@
     corner(box, post, box === media ? "" : " dc-bottom");
   }
 
+  // Discord: add Download + Study controls directly inside each message row that carries media or text.
+  function decorateDiscord(msg) {
+    if (msg.querySelector(":scope .dc-dl")) return;
+    const media = PBQuickSites.discordMessageMedia ? PBQuickSites.discordMessageMedia(msg).items : [];
+    const body = msg.querySelector('[id^="message-content-"], [class*="messageContent_"]');
+    const acc = msg.querySelector('[id^="message-accessories-"]');
+    const box = (media.length && acc) || body || msg;
+    if (!media.length && !(body && body.innerText && body.innerText.trim().length > 12)) return;
+    corner(box, msg, media.length ? "" : " dc-bottom");
+  }
+
   let queued = false;
   function scan() {
     queued = false;
     if (!on()) { for (const b of document.querySelectorAll(".dc-dl")) (b.closest(".dc-dl-cell") || b).remove(); return; }
     try {
       if (PBQuickSites.isX) for (const a of document.querySelectorAll("article")) decorateX(a);
+      else if (PBQuickSites.isDiscord) for (const m of document.querySelectorAll('li[id^="chat-messages-"], [data-list-item-id^="chat-messages___"]')) decorateDiscord(m);
       else for (const p of document.querySelectorAll("shreddit-post")) decorateReddit(p);
     } catch (e) { console.warn("[cmmns] could not place a download button", e); }
   }

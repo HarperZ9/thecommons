@@ -8,11 +8,11 @@ import { metaName, postTag, savePath } from "./media-meta.js";
 
 export const SUPPORTED_SITES = Object.freeze([
   "x", "reddit", "youtube", "bluesky", "hackernews", "arxiv", "github",
-  "instagram", "mastodon", "threads", "tiktok", "facebook",
+  "instagram", "mastodon", "threads", "tiktok", "facebook", "discord",
 ]);
-export const MEDIA_KINDS = Object.freeze(["whitepaper", "audio", "video", "image", "post"]);
+export const MEDIA_KINDS = Object.freeze(["whitepaper", "audio", "video", "image", "model3d", "dataset", "post"]);
 export const TYPE_SUBFOLDERS = Object.freeze({
-  whitepaper: "papers", audio: "audio", video: "video", image: "images", post: "posts",
+  whitepaper: "papers", audio: "audio", video: "video", image: "images", model3d: "models", dataset: "datasets", post: "posts",
 });
 export const WORKFLOW_HINTS = Object.freeze(["civic_audit", "distill_media", "research_verify"]);
 
@@ -29,13 +29,16 @@ const SITE_RULES = [
   ["tiktok", /(^|\.)(tiktok\.com|tiktokcdn\.com)$/i],
   ["facebook", /(^|\.)(facebook\.com|fb\.com|fbcdn\.net)$/i],
   ["mastodon", /(^|\.)(mastodon\.\w+|hachyderm\.io|fosstodon\.org|infosec\.exchange)$/i],
+  ["discord", /(^|\.)(discord\.com|discordapp\.com|discordapp\.net|discord\.gg)$/i],
 ];
 
 const PAPER_HOSTS = /(^|\.)(arxiv\.org|ar5iv\.labs\.arxiv\.org|biorxiv\.org|medrxiv\.org|openreview\.net|aclanthology\.org|zenodo\.org|doi\.org|semanticscholar\.org)$/i;
-const CIVIC_SITES = new Set(["x", "reddit", "youtube", "bluesky", "hackernews", "instagram", "mastodon", "threads", "tiktok", "facebook"]);
+const CIVIC_SITES = new Set(["x", "reddit", "youtube", "bluesky", "hackernews", "instagram", "mastodon", "threads", "tiktok", "facebook", "discord"]);
 const AUDIO_EXT = /^(wav|flac|mp3|m4a|ogg|oga|opus|aac|weba)$/i;
 const VIDEO_EXT = /^(mp4|m4v|webm|mov|mkv|ts|avi|ogv)$/i;
-const IMAGE_EXT = /^(jpg|jpeg|jfif|png|webp|gif|avif|heic|heif|svg|bmp|tif|tiff|jxl|ico)$/i;
+const IMAGE_EXT = /^(jpg|jpeg|jfif|png|webp|gif|avif|heic|heif|svg|bmp|tif|tiff|jxl|ico|hdr|exr)$/i;
+const MODEL3D_EXT = /^(glb|gltf|obj|stl|fbx|usdz|ply|bvh|dae)$/i;
+const DATASET_EXT = /^(csv|tsv|json|jsonl|parquet|zip|tar|gz|zst|wasm|bld)$/i;
 
 function hostOf(urlOrHost) {
   const s = String(urlOrHost || "").trim();
@@ -78,6 +81,8 @@ export function classifyMediaKind({ url = "", mime = "", ext = "", kind = "", si
   if (k === "whitepaper" || k === "paper" || isPaperSignal(url, h, m, e, page)) return "whitepaper";
   if (k === "audio" || m.startsWith("audio/") || AUDIO_EXT.test(e)) return "audio";
   if (k === "video" || m.startsWith("video/") || VIDEO_EXT.test(e) || classifySite(url || site) === "youtube") return "video";
+  if (k === "model3d" || k === "3d" || m.startsWith("model/") || MODEL3D_EXT.test(e)) return "model3d";
+  if (k === "dataset" || DATASET_EXT.test(e)) return "dataset";
   if (k === "image" || k === "gif" || m.startsWith("image/") || IMAGE_EXT.test(e)) return "image";
   return "post";
 }
@@ -115,10 +120,10 @@ export function dedupKeyOf(meta = {}, { sha256 = null, mediaUrl = null } = {}) {
 
 export function deriveWorkflowHints({ mediaKind = "post", sourceSite = "generic", meta = {}, links = [] } = {}) {
   const hints = new Set();
-  if (mediaKind === "audio" || mediaKind === "video" || mediaKind === "image") hints.add("distill_media");
+  if (mediaKind === "audio" || mediaKind === "video" || mediaKind === "image" || mediaKind === "model3d") hints.add("distill_media");
   const allLinks = [meta.postUrl, meta.pageUrl, meta.mediaUrl, ...(meta.links || []), ...(links || [])].filter(Boolean).map(String);
   const hasResearchLink = allLinks.some((u) => PAPER_HOSTS.test(hostOf(u)) || /(^|\.)github\.com$/i.test(hostOf(u)));
-  if (mediaKind === "whitepaper" || sourceSite === "arxiv" || sourceSite === "github" || hasResearchLink) hints.add("research_verify");
+  if (mediaKind === "whitepaper" || mediaKind === "dataset" || mediaKind === "model3d" || sourceSite === "arxiv" || sourceSite === "github" || hasResearchLink) hints.add("research_verify");
   if (mediaKind === "post" || CIVIC_SITES.has(sourceSite)) hints.add("civic_audit");
   return [...hints].sort();
 }

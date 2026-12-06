@@ -2,28 +2,28 @@
   <img src="docs/media/banner-cmmns.png" alt="The Commons (CMMNS): Local-first archival, provenance capture, and direct multi-site .mp4/.flac/transcript study pipeline." width="100%">
 </p>
 
-# CMMNS (The Commons)
+# The Commons (`thecommons` / CMMNS)
 
-**Protecting the shared civic commons.** Public knowledge erodes when evidence hides behind opaque platform engagement ranking, cloud C2PA signing silos, or vanishing threads. CMMNS (`v3.13.0`, spoken "commons", `1,809` executed tests pass with `0` failures and `7` optional cached-list skips, `AGPL-3.0-only` extension and CLI, `MIT` `kernels/`, `CC-BY-4.0` data and docs) puts local-first provenance, primary-record tracing, Daylight (`53,000+` indexed local-first captures), and clean-room multimodal study directly into your browser and terminal, with zero server telemetry and zero platform gatekeeping.
+**Protecting the shared civic commons.** Public knowledge erodes when evidence hides behind opaque platform engagement ranking, cloud C2PA signing silos, or vanishing threads. The Commons (`HarperZ9/thecommons`, `v3.14.0`, spoken "commons", `AGPL-3.0-only` extension and CLI, `MIT` `kernels/`, `CC-BY-4.0` data and docs) puts local-first provenance, primary-record tracing, Discord full-channel archival, X Likes and Bookmarks hybrid scrolling, universal arbitrary-site deep media crawling, Daylight (`53,000+` indexed local-first captures), and BuildLang `N151` WASM/native multimodal study digestion directly into your browser and terminal, with zero server telemetry and zero platform gatekeeping.
 
-On social platforms (X, YouTube, Reddit, Facebook, Instagram, Bluesky, Threads, TikTok, and Mastodon servers you enable), hovering a reply opens an evidence window beside it: platform account placement, coordination signals, posting cadence, argument structure, and 19,000 ClaimReview fact-checker records across 319 outlets. On any webpage, the universal page adapter captures structured metadata (`cmmns.page/1`, Schema.org, RSS, Atom, JSON data islands) and media into collision-free `daylight.sidecar/1` and `manifest-*.jsonl` records with SHA-256 capture receipts. From the terminal, CMMNS drives a direct multi-site and YouTube `.mp4`, `.flac`, and transcript study pipeline (`#150..#152`), indexes a `465,147`-record multimodal corpus (`N101` typed `bld_code` descriptors across `168,862` photos, `5,301` videos, `3,135` audio tracks, and `287,849` documents), runs `32` zero-dependency Browser and Node V8 WebAssembly verification modules (`kernels/wasm-bridge-v8/`), and verifies RFC 6962 `O(N log N)` Merkle provenance bundles (`cmmns provenance cib-verify`, `28/28` proofs plus fail-closed PII firewall) offline. On a phone, tap the post's CMMNS button. CMMNS was formerly Daylight Commons, and Radar before that; releases from 3.9.0 name their files `cmmns-*`.
+On social platforms (X, YouTube, Reddit, Discord, Facebook, Instagram, Bluesky, Threads, TikTok, and Mastodon servers you enable), hovering a reply opens an evidence window beside it: platform account placement, coordination signals, posting cadence, argument structure, and 19,000 ClaimReview fact-checker records across 319 outlets. Inside Discord, inline download and study controls plus a one-click **Download All** channel exporter walk full channel history, filter tiny emojis and avatars, and save full-resolution media alongside `daylight.sidecar/1` and `study_digest.json`. On X Likes and Bookmarks, hybrid scrolling captures collections without blocking native webpage scrolling. On any webpage, the universal deep crawler scans Shadow DOM, `<picture><source srcset>`, lazy attributes, CSS backgrounds, `<video>`/`<audio>`, direct PDF/3D/dataset links, Schema.org, RSS, Atom, and JSON data islands, drops tiny UI spinners and tracking pixels (`< 128 px`), deduplicates to highest resolution, categorizes across 7 modalities, and exports every shown item into `daylight.sidecar/1`, `manifest-*.jsonl`, and deterministic `harrington-tri-channel/1` deep study digestion. From the terminal, The Commons drives a direct multi-site and YouTube `.mp4`, `.flac`, and transcript study pipeline (`#150..#152`), indexes a `465,147`-record multimodal corpus (`N101` typed `bld_code` descriptors across `168,862` photos, `5,301` videos, `3,135` audio tracks, and `287,849` documents), runs `33` zero-dependency Browser and Node V8 WebAssembly verification modules (`kernels/wasm-bridge-v8/` including `cmmns_deep_digestion_n151.wasm`), and verifies RFC 6962 `O(N log N)` Merkle provenance bundles (`cmmns provenance cib-verify`, `28/28` proofs plus fail-closed PII firewall) offline. On a phone, tap the post's CMMNS button. The Commons was previously hosted at `HarperZ9/cmmns` (formerly Daylight Commons, and Radar before that; `HarperZ9/cmmns` and `HarperZ9/provenance-badges` are archived pointers to this repository).
 
-Explore: [Overview](https://harperz9.github.io/cmmns.html), [Getting Started and Migration Guide](docs/GETTING-STARTED-AND-MIGRATION.md), [Install guide](https://harperz9.github.io/cmmns/install.html), [How it works](https://harperz9.github.io/cmmns/how-it-works.html), [Transparency](https://harperz9.github.io/cmmns/transparency.html), [Privacy](https://harperz9.github.io/cmmns/privacy.html), [Store packaging checklist](docs/store/PACKAGING-CHECKLIST.md), [llms.txt](llms.txt), [CITATION.cff](CITATION.cff), [funding.json](funding.json).
+Explore: [Overview](https://harperz9.github.io/cmmns.html), [Getting Started and Migration Guide](docs/GETTING-STARTED-AND-MIGRATION.md), [Install guide](https://harperz9.github.io/thecommons/install.html), [How it works](https://harperz9.github.io/thecommons/how-it-works.html), [Transparency](https://harperz9.github.io/thecommons/transparency.html), [Privacy](https://harperz9.github.io/thecommons/privacy.html), [Store packaging checklist](docs/store/PACKAGING-CHECKLIST.md), [llms.txt](llms.txt), [CITATION.cff](CITATION.cff), [funding.json](funding.json).
 
 ![CMMNS installed, a synthetic thread, a reply's window and its evidence, a lookup's receipts, and the saved chain checked offline](docs/demo/demo-install-to-verify.gif)
 
 ## Install
 
-**One-command install (downloads the release archive, verifies `SHA256SUMS` fail-closed, unpacks the extension, and installs the `cmmns` CLI):**
+**One-command install (downloads the release archive, verifies `SHA256SUMS` fail-closed, unpacks the extension, and installs the `cmmns` / `thecommons` CLI):**
 
 Windows (PowerShell):
 ```powershell
-irm https://raw.githubusercontent.com/HarperZ9/cmmns/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/HarperZ9/thecommons/main/install.ps1 | iex
 ```
 
 Linux / macOS:
 ```sh
-curl -fsSL https://raw.githubusercontent.com/HarperZ9/cmmns/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/HarperZ9/thecommons/main/install.sh | sh
 ```
 
 Verify any site's AI and Web provenance surface offline (`agent-card.json`, `llms.txt`, Schema.org JSON-LD, hidden prompt-injection scan, and `engine-receipt/1` hashes):
@@ -196,7 +196,7 @@ everything, reduce motion and enlarge text.
 
 ## Full-ecosystem constellation
 
-The Commons (`HarperZ9/cmmns`, `v3.13.0`, `1,809` active tests passing) and Daylight (`53,000+` indexed local-first captures) provide local-first archival, provenance, and multimodal study across the full Sovereign Epistemics ecosystem anchored at [harperz9.github.io](https://harperz9.github.io/):
+The Commons (`HarperZ9/thecommons`, `v3.14.0`, full suite passing) and Daylight (`53,000+` indexed local-first captures) provide local-first archival, provenance, and multimodal study across the full Sovereign Epistemics ecosystem anchored at [harperz9.github.io](https://harperz9.github.io/):
 
 <p align="center">
   <a href="https://harperz9.github.io/">
@@ -219,7 +219,7 @@ The Commons (`HarperZ9/cmmns`, `v3.13.0`, `1,809` active tests passing) and Dayl
 
 ## Peer-Comparison Benchmarks
 
-| Category | CMMNS `v3.13.0` and `Articulate` Verified Result | Opaque Platform or Cloud Silo Baseline | Reproducible Command |
+| Category | The Commons (`v3.14.0`) and `Articulate` Verified Result | Opaque Platform or Cloud Silo Baseline | Reproducible Command |
 | :-- | :-- | :-- | :-- |
 | Public-Record Merkle Provenance (`cib-verify`) | RFC 6962 `O(N log N)` tree (`28/28` inclusion and consistency proofs) plus fail-closed PII firewall (`< 128 MB` RAM, `< 10 s`) | Cloud C2PA signing vendors require remote API keys, omit PII firewalls, and drop social thread context | `node bin/radar.mjs provenance cib-verify <bundle.json>` |
 | In-Browser and V8 Formal Kernels (`wasm-bridge-v8`) | `32` pure-OSI `MIT` BuildLang `.wasm` modules (`600.72 KB`, `0` npm deps, WebCrypto SHA-256 pre-compile gate) | Heavy bundled JS SDKs with hundreds of transitive npm packages and unverified runtime code | `node kernels/wasm-bridge-v8/cmmns_wasm_bridge_v8.test.mjs` |
@@ -228,6 +228,7 @@ The Commons (`HarperZ9/cmmns`, `v3.13.0`, `1,809` active tests passing) and Dayl
 | Reply and Thread Discourse Evidence | `1,800/1,800` tests, local 95% skew intervals, `19,000` ClaimReview fact-checks (`319` outlets), quote lookup (`8/8` placed, `8/11` found), zero telemetry | Opaque platform moderation queues and engagement-sorted feeds with zero auditable receipts | `npm run eval` |
 | Local Prose Linting (`Articulate v0.19.1`) | Zero-dependency stdlib CLI (`pip install articulate-writing`), `17` register-adaptive tools (`em_dash=0`) | Cloud grammar extensions uploading drafts to remote servers; black-box AI detectors (`57/75` false positives on human prose) | `articulate check README.md --profile readme --gate` |
 
+| Deep Multi-Modal Digestion (`N151` BuildLang + WASM) | Pure BuildLang `N151` engine (`kernels/cmmns_deep_digestion_n151.bld` + `cmmns_deep_digestion_n151.wasm`, bit-exact PE64 == WASM32 Merkle `619491827`, `12/12` controls, `25.44x` faster than Node.js V8 JS across `16.78M` ops) plus `harrington-tri-channel/1` study digestion | Slow single-threaded JS scrapers saving tiny UI GIFs with zero optical, physical, or negative-space decomposition | `node --test tests/wave5-discord-x-arbitrary-digestion.test.js` |
 | BuildAegis Web & IP Shield (`N139`) | 11-tool MIT BuildLang kernel (`buildaegis_cmmns_shield_n139.bld`) certifying endpoint privacy budget (`12.000` bits hardened), `O(N)` web/SSRF/header gates, QIM watermarking, DLP, and RFC 6962 Merkle + ML-DSA-87 (`10/10` controls) | Disconnected scripts with backtracking regex or unsigned logs | `CMMNS_REQUIRE_BUILDC=1 node --test tests/buildlang-kernels-n139.test.js` |
 
 Step-by-step migration guides from cloud C2PA silos, opaque platform moderation, manual archiving, and cloud writing extensions live in [docs/GETTING-STARTED-AND-MIGRATION.md](docs/GETTING-STARTED-AND-MIGRATION.md).

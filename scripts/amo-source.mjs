@@ -44,7 +44,7 @@ scripts/adblock-build.mjs in the public repository. data/adblock-lock.json there
 version and SHA-256. They are off until the user turns ad blocking on.
 
 The whole repository, with its history and tests, is public:
-  https://github.com/HarperZ9/cmmns (tag v${v})
+  https://github.com/HarperZ9/thecommons (tag v${v})
 
 Licence: AGPL-3.0-only for code (LICENSE), CC BY 4.0 for data and docs.
 `;

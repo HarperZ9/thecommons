@@ -9,7 +9,7 @@
   if (!globalThis.PBLikes) return;
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const PACE_KEY = "pb.likes.pace";
-  let bar = null, pace = "careful", scrolling = false, mode = "browser", includeDuplicates = false;
+  let bar = null, pace = "careful", scrolling = false, mode = "browser", includeDuplicates = false, crawlStrategy = "hybrid";
   try { chrome.storage.local.get(PACE_KEY).then((g) => { if (g[PACE_KEY] && PBLikesScroll && PBLikesScroll.PACES[g[PACE_KEY]]) pace = g[PACE_KEY]; }).catch(() => {}); } catch { /* storage unavailable */ }
   const on = () => !globalThis.PBSettings || PBSettings.get().mediaButtons !== false;
   const FETCH = "cmmns likes fetch --watch";
@@ -17,31 +17,42 @@
   function button(label, title, fn) {
     const b = el("button", "pb-lib-btn", label);
     b.type = "button"; b.title = title;
-    b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); Promise.resolve(fn(b)).catch((x) => PBQuickToast.show(`Save all likes: ${x.message}`, { tone: "no", stay: 8000 })); });
+    b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); Promise.resolve(fn(b)).catch((x) => PBQuickToast.show(`Save all: ${x.message}`, { tone: "no", stay: 8000 })); });
     return b;
   }
 
   function counts(s) {
+    const heading = s.kind === "bookmarks" ? "Bookmarks" : "Likes";
     const parts = [`${s.found} found`, mode === "manifest" ? `${s.listed} listed for fetching` : `${s.saved} saved`, s.noVideo ? `${s.noVideo} without video` : null, `${s.duplicate} already saved`, s.failed ? `${s.failed} failed` : null,
       s.waiting ? `${s.waiting} waiting` : null, s.checklist ? `${s.missing} of ${s.checklist} in the archive still missing` : null].filter(Boolean);
-    return `Likes: ${parts.join(", ")}`;
+    return `${heading}: ${parts.join(", ")}`;
   }
 
   async function scroll() {
+    if (scrolling || !globalThis.PBLikesScroll) return;
     scrolling = true; render();
     const why = await PBLikesScroll.run({ pace: () => pace, stopped: () => PBLikes.status().status === "stopped", paused: () => PBLikes.status().status === "paused",
-      pending: PBLikes.pending, seen: () => PBLikes.status().found, resumeY: PBLikes.resumeY ? PBLikes.resumeY() : 0 });
+      pending: PBLikes.pending, seen: () => PBLikes.status().found, onTick: () => PBLikes.scanDomFallback && PBLikes.scanDomFallback(), resumeY: PBLikes.resumeY ? PBLikes.resumeY() : 0 });
     scrolling = false;
     const error = /^X showed/.test(why);
     if (PBLikes.status().status !== "stopped") await PBLikes.stop(why, { resumable: error });
-    PBQuickToast.show(`Save all likes stopped: ${why}.`, { tone: error ? "no" : "ok", stay: error ? 20000 : 8000 });
+    PBQuickToast.show(`Capture stopped: ${why}.`, { tone: error ? "no" : "ok", stay: error ? 20000 : 8000 });
     render();
   }
 
   async function begin(resume) {
-    await PBLikes.start(mode, { includeDuplicates, autoPaginate: true });
+    const useApi = crawlStrategy !== "scroll";
+    const allowFallback = crawlStrategy === "hybrid";
+    await PBLikes.start(mode, {
+      includeDuplicates,
+      autoPaginate: useApi,
+      allowScrollFallback: allowFallback,
+      onFallbackScroll: () => { if (!scrolling && globalThis.PBLikesScroll) scroll(); },
+    });
     if (resume && PBLikes.resumeY) PBQuickToast.show("Continuing: posts already done are counted, not saved again.", { stay: 5000 });
-    if (!PBLikes.canAutoPaginate() && globalThis.PBLikesScroll) scroll(); else render();
+    // Never let API pagination lock out scrolling: scroll immediately in scroll mode or hybrid mode whenever available.
+    if (globalThis.PBLikesScroll && (crawlStrategy === "scroll" || crawlStrategy === "hybrid" || !PBLikes.canAutoPaginate())) scroll();
+    else render();
   }
 
   function importButton() {
@@ -62,18 +73,24 @@
     const running = s.status === "running" || s.status === "paused";
     if (running) {
       bar.append(button(s.status === "paused" ? "Resume" : "Pause", "Pauses scrolling and saving; the record is kept", () => PBLikes.pause(s.status !== "paused")));
+      if (globalThis.PBLikesScroll && !scrolling) bar.append(button("Scroll page", "Starts live webpage scrolling alongside pagination", () => scroll()));
       bar.append(button("Stop", "Stops, writes the manifest, and keeps the record so the next run skips what is done", () => PBLikes.stop()));
     } else {
+      const noun = s.kind === "bookmarks" ? "bookmarks" : "likes";
       const sel = el("select", "pb-lib-cap");
       sel.title = "Fetch with the command line (fastest: it reads the manifest this page writes and saves the files itself), or save each file from this page";
-      for (const [v, t] of [["manifest", "Command line fetch"], ["browser", "Save in the browser"]]) { const o = el("option", null, t); o.value = v; sel.append(o); }
+      for (const [v, t] of [["browser", "Save in the browser"], ["manifest", "Command line fetch"]]) { const o = el("option", null, t); o.value = v; sel.append(o); }
       sel.value = mode; sel.addEventListener("change", () => { mode = sel.value; });
+      const strat = el("select", "pb-lib-cap");
+      strat.title = "Hybrid runs webpage auto-scroll together with GraphQL pagination so X pagination never blocks scrolling";
+      for (const [v, t] of [["hybrid", "Scroll + Paginate"], ["scroll", "Webpage scroll only"], ["api", "API cursor only"]]) { const o = el("option", null, t); o.value = v; strat.append(o); }
+      strat.value = crawlStrategy; strat.addEventListener("change", () => { crawlStrategy = strat.value; });
       const dupLabel = el("label", "pb-lib-cap");
       dupLabel.title = "Checked by default: posts and media already saved are skipped. Uncheck to re-save duplicates.";
       const dupBox = el("input"); dupBox.type = "checkbox"; dupBox.checked = !includeDuplicates;
       dupBox.addEventListener("change", () => { includeDuplicates = !dupBox.checked; });
       dupLabel.append(dupBox, " Skip duplicates");
-      bar.append(sel, dupLabel, button(s.status === "resumable" ? "Resume saving likes" : "Save all likes", "Collects every liked post automatically; duplicates are skipped unless unchecked", () => begin(s.status === "resumable")));
+      bar.append(sel, strat, dupLabel, button(s.status === "resumable" ? `Resume saving ${noun}` : `Save all ${noun}`, `Collects every post in ${noun}; duplicates are skipped unless unchecked`, () => begin(s.status === "resumable")));
     }
     if (globalThis.PBLikesScroll && !scrolling) {
       const p = el("select", "pb-lib-cap");

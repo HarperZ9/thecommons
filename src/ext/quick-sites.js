@@ -6,7 +6,7 @@
 globalThis.PBQuickSites = globalThis.PBQuickSites || (() => {
   "use strict";
   const host = location.hostname.replace(/^www\./, "");
-  const isX = /^(x|twitter)\.com$/.test(host), isReddit = /(^|\.)reddit\.com$/.test(host);
+  const isX = /^(x|twitter)\.com$/.test(host), isReddit = /(^|\.)reddit\.com$/.test(host), isDiscord = /(^|\.)discord\.com$/.test(host);
   const xPosts = new Map(), xByThumb = new Map();
   const thumbKey = (u) => { try { const p = new URL(u, location.href); return p.hostname === "pbs.twimg.com" ? p.pathname.replace(/\.\w+$/, "") : null; } catch { return null; } };
 
@@ -267,15 +267,122 @@ globalThis.PBQuickSites = globalThis.PBQuickSites || (() => {
       engagement: a("score") != null ? { score: a("score") } : null, fields: {} };
   }
 
+  // Discord attachment URL upgrade: switch resized media.discordapp.net proxy back to full-res cdn.discordapp.com
+  // while keeping Discord signed expiry tokens (ex, is, hm) intact and dropping width/height downscaling params.
+  function discordFullUrl(raw) {
+    if (!raw || !/^https?:/i.test(raw)) return null;
+    try {
+      const u = new URL(raw, location.href);
+      if (u.hostname === "media.discordapp.net" && /^\/attachments\//.test(u.pathname)) {
+        u.hostname = "cdn.discordapp.com";
+      }
+      if (/(^|\.)(discord\.com|discordapp\.com|discordapp\.net)$/i.test(u.hostname)) {
+        for (const p of ["width", "height", "quality", "format"]) u.searchParams.delete(p);
+      }
+      return u.toString();
+    } catch { return raw; }
+  }
+
+  function isDiscordUiNoise(url, el) {
+    const u = String(url || "");
+    if (/\/(emojis|avatars|role-icons|icons|banners|clan-badges|badge-icons|guild-tag-badges)\//i.test(u)) return true;
+    if (el && el.tagName === "IMG") {
+      const w = el.naturalWidth || el.width || 0, h = el.naturalHeight || el.height || 0;
+      if ((w > 0 && w < 64) && (h > 0 && h < 64)) return true;
+    }
+    return false;
+  }
+
+  function discordChannelInfo() {
+    const m = /^\/channels\/([^/]+)\/([^/]+)/.exec(location.pathname);
+    const titleEl = document.querySelector('h1[class*="title_"], [class*="titleWrapper_"] h1, header h1, [aria-label="Channel header"] h1');
+    const name = (titleEl && titleEl.innerText ? titleEl.innerText.trim() : document.title.replace(/\s*\|\s*Discord.*$/i, "").replace(/^#/, "").trim()) || "channel";
+    return { guildId: m ? m[1] : "dm", channelId: m ? m[2] : "unknown", channelName: name };
+  }
+
+  function discordMessageMeta(node) {
+    if (!node) return null;
+    const ch = discordChannelInfo();
+    const idRaw = node.id || node.getAttribute("data-list-item-id") || "";
+    const msgId = (idRaw.match(/(\d{15,22})$/) || [])[1] || String(Date.now());
+    const authorEl = node.querySelector('[id^="message-username-"] span, h3 span[class*="username"], [class*="username_"]');
+    const bodyEl = node.querySelector('[id^="message-content-"], [class*="messageContent_"]');
+    const timeEl = node.querySelector("time[datetime]");
+    const links = [...new Set([...node.querySelectorAll("a[href]")].map((a) => a.href).filter((u) => /^https?:/.test(u) && !/discord\.com\/channels\//.test(u)))];
+    return {
+      site: "discord",
+      title: `${ch.channelName} ${msgId}`,
+      text: txt(bodyEl),
+      handle: txt(authorEl) || "discord-user",
+      authorName: txt(authorEl) || null,
+      postUrl: `https://discord.com/channels/${ch.guildId}/${ch.channelId}/${msgId}`,
+      postedAt: timeEl ? timeEl.getAttribute("datetime") : null,
+      links,
+      fields: { guild_id: ch.guildId, channel_id: ch.channelId, channel_name: ch.channelName, message_id: msgId },
+    };
+  }
+
+  function discordMessageMedia(node, { includeSmall = false } = {}) {
+    const meta = discordMessageMeta(node);
+    const seen = new Set(), items = [];
+    const pushItem = (kind, rawUrl, alt, el) => {
+      const url = discordFullUrl(rawUrl);
+      if (!url || seen.has(url)) return;
+      if (!includeSmall && isDiscordUiNoise(url, el)) return;
+      seen.add(url);
+      items.push(withMeta({ kind, url, el: el || null }, meta, alt || null));
+    };
+    // 1. Direct attachment links (original full-resolution files, PDFs, 3D GLBs, ZIPs, videos, audio, images)
+    for (const a of node.querySelectorAll('a[href*="cdn.discordapp.com/attachments/"], a[href*="media.discordapp.net/attachments/"], a[class*="originalLink_"], a[class*="fileNameLink_"], a[download]')) {
+      const u = a.href;
+      if (!u || !/^https?:/i.test(u)) continue;
+      const k = PB.classifyMediaKind ? PB.classifyMediaKind({ url: u }) : (PB.mediaKindOf("", u) || "file");
+      const kind = k === "image" ? (/\.gif(?:$|[?#])/i.test(u) ? "gif" : "image") : k === "video" || k === "audio" ? k : "file";
+      pushItem(kind, u, a.textContent && a.textContent.trim(), a);
+    }
+    // 2. Rendered images, videos, and voice/audio players inside the message accessories
+    for (const v of node.querySelectorAll("video")) {
+      const u = v.currentSrc || v.src || (v.querySelector("source") && v.querySelector("source").src);
+      if (u && /^https?:/i.test(u)) pushItem("video", u, v.getAttribute("aria-label"), v);
+    }
+    for (const au of node.querySelectorAll("audio")) {
+      const u = au.currentSrc || au.src || (au.querySelector("source") && au.querySelector("source").src);
+      if (u && /^https?:/i.test(u)) pushItem("audio", u, au.getAttribute("aria-label"), au);
+    }
+    for (const img of node.querySelectorAll('[id^="message-accessories-"] img, [class*="imageWrapper_"] img, [class*="embedMedia_"] img, [class*="attachment_"] img, img[src*="discordapp"]')) {
+      const link = img.closest("a[href]");
+      const raw = (link && /discordapp\.(?:com|net)\/attachments\//.test(link.href) ? link.href : null) || img.currentSrc || img.src;
+      if (!raw || /^data:/i.test(raw)) continue;
+      pushItem(/\.gif(?:$|[?#])/i.test(raw) ? "gif" : "image", raw, img.alt, img);
+    }
+    return { title: (meta && meta.title) || document.title, items, meta };
+  }
+
+  function discordTarget(el) {
+    const msg = closestAcross(el, 'li[id^="chat-messages-"], [data-list-item-id^="chat-messages___"]');
+    const meta = msg ? discordMessageMeta(msg) : null;
+    if (el.tagName === "VIDEO" || el.tagName === "AUDIO") {
+      const u = discordFullUrl(el.currentSrc || el.src || (el.querySelector("source") && el.querySelector("source").src));
+      return u ? withMeta({ kind: el.tagName === "AUDIO" ? "audio" : "video", url: u, el }, meta, null) : null;
+    }
+    if (el.tagName === "IMG") {
+      const link = el.closest && el.closest("a[href]");
+      const raw = (link && /discordapp\.(?:com|net)\/attachments\//.test(link.href) ? link.href : null) || el.currentSrc || el.src;
+      const u = discordFullUrl(raw);
+      return u && !isDiscordUiNoise(u, el) ? withMeta({ kind: /\.gif(?:$|[?#])/i.test(u) ? "gif" : "image", url: u, el }, meta, el.alt) : null;
+    }
+    return null;
+  }
+
   // Instagram reads its own page data (quick-instagram.js).
   const ig = () => globalThis.PBQuickInstagram || null;
   return Object.freeze({
-    isX, isReddit, COMMENT, xData: () => xPosts, xUrl,
+    isX, isReddit, isDiscord, COMMENT, xData: () => xPosts, xUrl, discordFullUrl, discordChannelInfo, discordMessageMedia, discordMessageMeta,
     commentMetaOf: (node) => (isReddit ? redditCommentMeta(node) : null),
-    targetFor: (el) => (isX ? xTargetTitled(el) : isReddit ? redditTarget(el) : ig() ? ig().targetFor(el) : null),
-    postMedia: (node) => (isX ? xPost(node) : isReddit ? redditPost(node) : { title: document.title, items: [] }),
+    targetFor: (el) => (isX ? xTargetTitled(el) : isReddit ? redditTarget(el) : isDiscord ? discordTarget(el) : ig() ? ig().targetFor(el) : null),
+    postMedia: (node) => (isX ? xPost(node) : isReddit ? redditPost(node) : isDiscord ? discordMessageMedia(node) : { title: document.title, items: [] }),
     // The post an element sits in, and that post's words, for a note of a text post.
-    postOf: (el) => (el ? closestAcross(el, isX ? "article" : isReddit ? "shreddit-post" : "article") : null),
-    postMetaOf: (node) => (isX ? xMeta(node) : isReddit ? redditMeta(node) : null),
+    postOf: (el) => (el ? closestAcross(el, isX ? "article" : isReddit ? "shreddit-post" : isDiscord ? 'li[id^="chat-messages-"], [data-list-item-id^="chat-messages___"]' : "article") : null),
+    postMetaOf: (node) => (isX ? xMeta(node) : isReddit ? redditMeta(node) : isDiscord ? discordMessageMeta(node) : null),
   });
 })();

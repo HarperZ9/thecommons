@@ -1,11 +1,11 @@
 #!/usr/bin/env sh
 # Zero-friction 1-command installer for CMMNS (browser extension + CLI) with fail-closed SHA256SUMS verification.
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/HarperZ9/cmmns/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/HarperZ9/thecommons/main/install.sh | sh
 #   sh install.sh --self-test
 set -eu
 
-REPO="HarperZ9/cmmns"
+REPO="HarperZ9/thecommons"
 VERSION="${CMMNS_VERSION:-latest}"
 INSTALL_DIR="${CMMNS_INSTALL_DIR:-$HOME/.cmmns}"
 FROM_DIR="${CMMNS_FROM_DIR:-}"

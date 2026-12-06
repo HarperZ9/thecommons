@@ -18,12 +18,12 @@
       "name": "CMMNS",
       "description": "Site-agnostic browser extension (Chrome, Edge, Brave, Firefox) and archival CLI capturing any webpage (cmmns.page/1, Schema.org, RSS/Atom, JSON data islands) and social threads into daylight.sidecar/1 and manifest JSONL records with deterministic SHA-256 provenance verification.",
       "webpageUrl": {
-        "url": "https://harperz9.github.io/cmmns/install.html",
+        "url": "https://harperz9.github.io/thecommons/install.html",
         "wellKnown": "https://harperz9.github.io/.well-known/funding-manifest-urls"
       },
       "repositoryUrl": {
-        "url": "https://github.com/HarperZ9/cmmns",
-        "wellKnown": "https://raw.githubusercontent.com/HarperZ9/cmmns/main/.well-known/funding-manifest-urls"
+        "url": "https://github.com/HarperZ9/thecommons",
+        "wellKnown": "https://raw.githubusercontent.com/HarperZ9/thecommons/main/.well-known/funding-manifest-urls"
       },
       "licenses": [
         "spdx:AGPL-3.0-only"

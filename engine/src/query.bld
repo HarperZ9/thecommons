@@ -1,0 +1,43 @@
+// SPDX-FileCopyrightText: 2026 Zain Dana Harper and the CMMNS contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// Commons Engine Module: Sub-Millisecond Corpus Query & Link Harvester.
+// Unifies world_distill_pipeline query/scan-links over local vaults and distilled JSONL indexes.
+
+use std::text_scan::*;
+
+fn query_search_file(path: str, needle: str, max_hits: i64) -> i64 ~ FileSystem + Console {
+    if !file_exists(path) {
+        println!("{{\"ok\":false,\"error\":\"file_not_found\",\"path\":\"{}\"}}", ts_json_escape_scrubbed(path, 240));
+        return 0;
+    }
+    let text: str = read_file(path);
+    let lines: Vec<str> = text.split("\n");
+    let needle_low: str = needle.to_lowercase();
+    let mut hits: i64 = 0;
+    let mut i: usize = 0;
+    while i < lines.len() && hits < max_hits {
+        let line: str = lines[i];
+        if line.len() > 0 && line.to_lowercase().contains(needle_low) {
+            hits = hits + 1;
+            println!(
+                "{{\"line\":{},\"snippet\":\"{}\"}}",
+                (i as i64) + 1,
+                ts_json_escape_scrubbed(line, 260)
+            );
+        }
+        i = i + 1;
+    }
+    hits
+}
+
+fn query_count_citations(text: str) -> (i64, i64, i64) {
+    let low: str = text.to_lowercase();
+    let arxiv_parts: Vec<str> = low.split("arxiv");
+    let gh_parts: Vec<str> = low.split("github.com/");
+    let doi_parts: Vec<str> = low.split("doi.org/");
+    let arxiv_n: i64 = if arxiv_parts.len() > 1 { (arxiv_parts.len() - 1) as i64 } else { 0 };
+    let gh_n: i64 = if gh_parts.len() > 1 { (gh_parts.len() - 1) as i64 } else { 0 };
+    let doi_n: i64 = if doi_parts.len() > 1 { (doi_parts.len() - 1) as i64 } else { 0 };
+    (arxiv_n, gh_n, doi_n)
+}

@@ -1218,7 +1218,16 @@ export function createDiscordCmmnsMcpServer(options = {}) {
         nativeAccelerator.configured = true;
         try {
           const out = execFileSync(nativeBin, ["--version"], { encoding: "utf8", timeout: 4000, windowsHide: true });
-          nativeAccelerator = { invoked: true, configured: true, binary: path.basename(nativeBin), probe_output: String(out || "").trim().slice(0, 240) };
+          const probeStr = String(out || "").trim().slice(0, 240);
+          nativeAccelerator = { invoked: true, configured: true, binary: path.basename(nativeBin), probe_output: probeStr };
+          if (probeStr.startsWith("commons-engine")) {
+            const gatherRaw = execFileSync(nativeBin, ["gather", targetDir], { encoding: "utf8", timeout: 8000, windowsHide: true });
+            try {
+              nativeAccelerator.gather_report = JSON.parse(String(gatherRaw || "").trim());
+            } catch {
+              nativeAccelerator.gather_output = String(gatherRaw || "").trim().slice(0, 240);
+            }
+          }
         } catch (err) {
           nativeAccelerator = { invoked: false, configured: true, binary: path.basename(nativeBin), note: String(err && err.message || "probe_skipped").slice(0, 180) };
         }

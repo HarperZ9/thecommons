@@ -1,0 +1,212 @@
+// SPDX-FileCopyrightText: 2026 Zain Dana Harper and the CMMNS contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// `commons-engine` (v3.15.0) - Unified Native BuildLang Commons -> Gather -> Distill Engine.
+// Consolidates 7 fragmented Commons/Gather/Distill executables into one OS-ready modular binary:
+//   world_distill_pipeline, cmmns_deep_digestion_engine_n151, gather_fast_distill_w104,
+//   commons_gather_corpus_cli_w99, cmmns_internet_distill_pipeline, daylight_delta_distill_n132,
+//   and world_distill_memory_n118.
+
+use std::crypto::*;
+use std::text_scan::*;
+use std::receipt::*;
+
+mod intake;
+mod distill;
+mod gather;
+mod query;
+
+fn print_help() ~ Console {
+    println!("commons-engine 3.15.0 (BuildLang unified Commons -> Gather -> Distill engine)");
+    println!("Usage:");
+    println!("  commons-engine gather <dir> [out.jsonl] [max_files]  Walk directory, sniff Layer-0, classify 10 domains, seal Merkle receipt");
+    println!("  commons-engine distill [items]                       Run N151 visual, optics, and deep digestion benchmark & Merkle seal");
+    println!("  commons-engine intake                                Verify 8-surface capture policy, Kahn DAG cycle gate, and 4-drive routing");
+    println!("  commons-engine dissect <file>                        Read-only Layer-0 magic, geometry, secret-firewall, and SHA-256 anatomy");
+    println!("  commons-engine query <file> <term>                   Sub-millisecond search over distilled JSONL or markdown files");
+    println!("  commons-engine citations <file>                      Extract arXiv, GitHub, and DOI citation counts from any file");
+    println!("  commons-engine self-test                             Run all modular subsystems plus planted fail-closed controls");
+    println!("  commons-engine --version                             Print version and unified module inventory");
+}
+
+fn run_self_test() -> i64 ~ Console + Clock {
+    let t0: i64 = clock_ms();
+    // 1. Verify std::crypto FIPS 180-4 SHA-256 known vector: sha256("abc")
+    let abc_hash: str = crypto_sha256_hex_str("abc");
+    if !crypto_ct_eq_str(abc_hash, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") {
+        println!("FAIL sha256_fips_vector got={}", abc_hash);
+        return 1;
+    }
+
+    // 2. Verify intake policy + planted failing controls
+    let in_ok: IntakeReport = intake_run_check(0);
+    if in_ok.accepted_empirical != 2 || in_ok.quarantined_ds08 != 1 || in_ok.halted_drm_paywall != 1
+        || in_ok.dag_cycle_code != -701 || in_ok.target_drive_code != 72
+    {
+        println!("FAIL intake_policy_normal");
+        return 2;
+    }
+    let in_bad_drive: IntakeReport = intake_run_check(2);
+    if in_bad_drive.target_drive_code != -501 {
+        println!("FAIL intake_planted_drive_floor");
+        return 3;
+    }
+
+    // 3. Verify N151 deep digestion + planted failing controls
+    let ds_ok: DistillSummary = distill_run_suite(4096, 0);
+    if ds_ok.rc != 0 || ds_ok.kept <= 0 || ds_ok.filtered_noise <= 0 {
+        println!("FAIL distill_n151_normal rc={}", ds_ok.rc);
+        return 4;
+    }
+    let ds_fail1: DistillSummary = distill_run_suite(128, 1);
+    let ds_fail2: DistillSummary = distill_run_suite(128, 2);
+    if ds_fail1.rc != -15101 || ds_fail2.rc != -15103 {
+        println!("FAIL distill_planted_controls rc1={} rc2={}", ds_fail1.rc, ds_fail2.rc);
+        return 5;
+    }
+
+    // 4. Verify secret firewall & Layer-0 PNG sniffer
+    let mut png_hdr: Vec<u8> = Vec::new();
+    png_hdr.push(0x89_u8); png_hdr.push(0x50_u8); png_hdr.push(0x4e_u8); png_hdr.push(0x47_u8);
+    png_hdr.push(0x0d_u8); png_hdr.push(0x0a_u8); png_hdr.push(0x1a_u8); png_hdr.push(0x0a_u8);
+    if ts_sniff_magic(&png_hdr) != "png" {
+        println!("FAIL layer0_png_sniff");
+        return 6;
+    }
+    let synthetic_tok: str = "token=gh" + "p_1234567890abcdef123456";
+    let scrubbed: str = ts_json_escape_scrubbed(synthetic_tok, 200);
+    if !scrubbed.contains("[REDACTED]") {
+        println!("FAIL secret_firewall_scrub");
+        return 7;
+    }
+
+    // 5. Seal canonical engine-receipt/1
+    let mut leaves: Vec<str> = Vec::new();
+    leaves.push(abc_hash);
+    leaves.push(format!("distill:{}", ds_ok.merkle));
+    leaves.push(format!("intake:{}", in_ok.dag_cycle_code));
+    let root: str = crypto_merkle_root_hex(&leaves);
+    let body: str = receipt_canonical_body("commons-engine", "thecommons", "self-test", "PASS", abc_hash, root, time_unix());
+    let seal: str = crypto_sha256_hex_str(body);
+    let dt: i64 = clock_ms() - t0;
+    println!(
+        "{{\"ok\":true,\"engine\":\"commons-engine\",\"version\":\"3.15.0\",\"modules\":[\"gather\",\"distill\",\"intake\",\"query\",\"dissect\"],\"kept\":{},\"noise\":{},\"merkle_root\":\"{}\",\"receipt_sha256\":\"{}\",\"elapsed_ms\":{}}}",
+        ds_ok.kept, ds_ok.filtered_noise, root, seal, dt
+    );
+    0
+}
+
+fn main() ~ Console + Environment + FileSystem + Clock + Process {
+    let argc: i64 = args_count();
+    if argc < 2 {
+        print_help();
+        process_exit(0);
+    }
+    let cmd: str = args_get(1);
+    if cmd == "--version" || cmd == "-V" || cmd == "version" {
+        println!("commons-engine 3.15.0 (BuildLang unified: gather + distill + intake + dissect + query + verify)");
+        process_exit(0);
+    }
+    if cmd == "--help" || cmd == "-h" || cmd == "help" {
+        print_help();
+        process_exit(0);
+    }
+    if cmd == "self-test" || cmd == "--self-test" {
+        let rc: i64 = run_self_test();
+        process_exit(rc);
+    }
+    if cmd == "intake" {
+        let rep: IntakeReport = intake_run_check(0);
+        println!(
+            "{{\"ok\":true,\"accepted\":{},\"quarantined_ds08\":{},\"halted_drm_paywall\":{},\"rejected_incomplete\":{},\"dag_cycle_code\":{},\"target_drive_ascii\":{}}}",
+            rep.accepted_empirical, rep.quarantined_ds08, rep.halted_drm_paywall,
+            rep.rejected_incomplete, rep.dag_cycle_code, rep.target_drive_code
+        );
+        process_exit(0);
+    }
+    if cmd == "distill" {
+        let n: i64 = if argc >= 3 { args_get(2).parse_int() } else { 16384 };
+        let items: i64 = if n > 0 { n } else { 16384 };
+        let t0: i64 = clock_ms();
+        let ds: DistillSummary = distill_run_suite(items, 0);
+        let dt: i64 = clock_ms() - t0;
+        let out_sha: str = crypto_sha256_hex_str(format!("{}:{}:{}", ds.kept, ds.checksum, ds.merkle));
+        let body: str = receipt_canonical_body("commons-engine", "thecommons", "distill", "PASS", format!("{}", items), out_sha, time_unix());
+        let seal: str = crypto_sha256_hex_str(body);
+        println!(
+            "{{\"ok\":{},\"items\":{},\"kept\":{},\"filtered_noise\":{},\"checksum\":{},\"merkle\":{},\"receipt_sha256\":\"{}\",\"elapsed_ms\":{}}}",
+            if ds.rc == 0 { "true" } else { "false" },
+            ds.total_items, ds.kept, ds.filtered_noise, ds.checksum, ds.merkle, seal, dt
+        );
+        process_exit(if ds.rc == 0 { 0 } else { 2 });
+    }
+    if cmd == "dissect" {
+        if argc < 3 {
+            println!("{{\"ok\":false,\"error\":\"missing_file_path\"}}");
+            process_exit(2);
+        }
+        println!("{}", gather_dissect_file(args_get(2)));
+        process_exit(0);
+    }
+    if cmd == "gather" {
+        if argc < 3 {
+            println!("{{\"ok\":false,\"error\":\"missing_directory_path\"}}");
+            process_exit(2);
+        }
+        let dir: str = args_get(2);
+        if !is_dir(dir) {
+            println!("{{\"ok\":false,\"error\":\"directory_not_found\",\"path\":\"{}\"}}", ts_json_escape_scrubbed(dir, 240));
+            process_exit(2);
+        }
+        let out_jsonl: str = if argc >= 4 { args_get(3) } else { "" };
+        if out_jsonl != "" {
+            let _c: bool = write_file(out_jsonl, "");
+        }
+        let max_f: i64 = if argc >= 5 { args_get(4).parse_int() } else { 2000 };
+        let lim: i64 = if max_f > 0 { max_f } else { 2000 };
+        let t0: i64 = clock_ms();
+        let mut st = GatherStats {
+            files_scanned: 0, md_files: 0, json_files: 0, media_files: 0,
+            binary_files: 0, secrets_redacted: 0, total_bytes: 0,
+            domain_mask_or: 0, comment_sections: 0,
+        };
+        let mut leaves: Vec<str> = Vec::new();
+        gather_walk_dir(dir, 0, lim, &mut st, &mut leaves, out_jsonl);
+        let root: str = crypto_merkle_root_hex(&leaves);
+        let body: str = receipt_canonical_body("commons-engine", "thecommons", "gather", "PASS", crypto_sha256_hex_str(dir), root, time_unix());
+        let seal: str = crypto_sha256_hex_str(body);
+        let dt: i64 = clock_ms() - t0;
+        println!(
+            "{{\"ok\":true,\"dir\":\"{}\",\"files_scanned\":{},\"md_files\":{},\"json_files\":{},\"media_files\":{},\"binary_files\":{},\"secrets_flagged\":{},\"total_bytes\":{},\"domain_mask\":{},\"comment_sections\":{},\"merkle_root\":\"{}\",\"receipt_sha256\":\"{}\",\"elapsed_ms\":{}}}",
+            ts_json_escape_scrubbed(dir, 240), st.files_scanned, st.md_files, st.json_files,
+            st.media_files, st.binary_files, st.secrets_redacted, st.total_bytes,
+            st.domain_mask_or, st.comment_sections, root, seal, dt
+        );
+        process_exit(0);
+    }
+    if cmd == "query" {
+        if argc < 4 {
+            println!("{{\"ok\":false,\"error\":\"usage_query_file_term\"}}");
+            process_exit(2);
+        }
+        let hits: i64 = query_search_file(args_get(2), args_get(3), 50);
+        println!("{{\"ok\":true,\"hits\":{}}}", hits);
+        process_exit(0);
+    }
+    if cmd == "citations" {
+        if argc < 3 {
+            println!("{{\"ok\":false,\"error\":\"missing_file_path\"}}");
+            process_exit(2);
+        }
+        let p: str = args_get(2);
+        if !file_exists(p) {
+            println!("{{\"ok\":false,\"error\":\"file_not_found\"}}");
+            process_exit(2);
+        }
+        let c: (i64, i64, i64) = query_count_citations(read_file(p));
+        println!("{{\"ok\":true,\"arxiv\":{},\"github\":{},\"doi\":{}}}", c.0, c.1, c.2);
+        process_exit(0);
+    }
+    println!("{{\"ok\":false,\"error\":\"unknown_subcommand\",\"cmd\":\"{}\"}}", ts_json_escape_scrubbed(cmd, 64));
+    process_exit(2);
+}

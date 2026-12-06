@@ -1,0 +1,9 @@
+[package]
+name = "commons-engine"
+version = "3.15.0"
+edition = "2026"
+description = "Unified native BuildLang Commons -> Gather -> Distill modular engine (BuildOS production binary + C-ABI staticlib)"
+author = "Zain Dana Harper"
+license = "AGPL-3.0-only"
+
+[dependencies]

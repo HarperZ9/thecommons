@@ -1,0 +1,27 @@
+// SPDX-FileCopyrightText: 2026 Zain Dana Harper and the CMMNS contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// C-ABI Static Library Exports for BuildOS kernel/userspace linking (`buildc build --emit staticlib`).
+
+mod intake;
+mod distill;
+
+extern "C" fn commons_engine_abi_version() -> i64 {
+    31500
+}
+
+extern "C" fn commons_intake_selfcheck(planted_fail: i64) -> i64 {
+    let r: IntakeReport = intake_run_check(planted_fail);
+    if r.accepted_empirical == 2 && r.dag_cycle_code == -701 && r.target_drive_code == 72 {
+        0
+    } else if r.target_drive_code == -501 {
+        -501
+    } else {
+        -1
+    }
+}
+
+extern "C" fn commons_distill_n151_merkle(items: i64, planted_fail: i64) -> i64 {
+    let d: DistillSummary = distill_run_suite(items, planted_fail);
+    if d.rc != 0 { d.rc } else { d.merkle }
+}

@@ -19,3 +19,6 @@ radar-keys/
 
 # The Firefox reviewer source package is committed for the store kit (docs/store/README.md).
 !docs/store/amo-source-*.zip
+
+# BuildLang engine compiled build artifacts
+engine/target/

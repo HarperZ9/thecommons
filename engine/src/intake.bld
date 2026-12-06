@@ -1,0 +1,121 @@
+// SPDX-FileCopyrightText: 2026 Zain Dana Harper and the CMMNS contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// Commons Engine Module: 8-Surface Capture Policy, Kahn DAG Cycle Gate, and 4-Drive Hygiene Routing.
+// Unifies cmmns_internet_distill_pipeline into the modular commons-engine package.
+
+struct IntakeItem {
+    surface_id: i64,
+    has_drm: i64,
+    is_paywall_bypass: i64,
+    delay_ms: i64,
+    comments_captured: i64,
+    is_ds08_reverie: i64,
+    indep_roots: i64,
+    byte_size: i64,
+}
+
+struct IntakeReport {
+    accepted_empirical: i64,
+    quarantined_ds08: i64,
+    halted_drm_paywall: i64,
+    rejected_incomplete: i64,
+    dag_cycle_code: i64,
+    target_drive_code: i64,
+}
+
+fn intake_check_policy(it: &IntakeItem) -> i64 {
+    if it.has_drm != 0 { return -401; }
+    if it.is_paywall_bypass != 0 { return -402; }
+    if it.surface_id == 1 && it.delay_ms < 1500 { return -403; }
+    if it.surface_id == 2 && it.delay_ms < 2000 { return -404; }
+    if (it.surface_id == 1 || it.surface_id == 2) && it.comments_captured <= 0 { return -411; }
+    if it.is_ds08_reverie != 0 { return -201; }
+    if it.indep_roots < 2 { return -421; }
+    1
+}
+
+fn intake_kahn_dag_acyclic(num_nodes: usize, edges_u: &Vec<usize>, edges_v: &Vec<usize>) -> i64 {
+    let mut indeg: Vec<i64> = Vec::new();
+    let mut i: usize = 0;
+    while i < num_nodes { indeg.push(0); i = i + 1; }
+    let mut e: usize = 0;
+    while e < edges_v.len() {
+        let v: usize = edges_v[e];
+        if v < num_nodes { indeg[v] = indeg[v] + 1; }
+        e = e + 1;
+    }
+    let mut q: Vec<usize> = Vec::new();
+    let mut k: usize = 0;
+    while k < num_nodes {
+        if indeg[k] == 0 { q.push(k); }
+        k = k + 1;
+    }
+    let mut head: usize = 0;
+    let mut visited: usize = 0;
+    while head < q.len() {
+        let u: usize = q[head];
+        head = head + 1;
+        visited = visited + 1;
+        let mut m: usize = 0;
+        while m < edges_u.len() {
+            if edges_u[m] == u {
+                let v: usize = edges_v[m];
+                if v < num_nodes {
+                    indeg[v] = indeg[v] - 1;
+                    if indeg[v] == 0 { q.push(v); }
+                }
+            }
+            m = m + 1;
+        }
+    }
+    if visited != num_nodes { -701 } else { 1 }
+}
+
+fn intake_route_drive(c_free_bps: i64, d_free_bps: i64, e_free_bps: i64, h_free_bps: i64, is_cold: i64) -> i64 {
+    if c_free_bps < 2000 { return -501; }
+    if is_cold != 0 && h_free_bps >= 1200 { return 72; }
+    if e_free_bps >= 1200 { return 69; }
+    if d_free_bps >= 1200 { return 68; }
+    if h_free_bps >= 1200 { return 72; }
+    -502
+}
+
+fn intake_run_check(planted_fail: i64) -> IntakeReport {
+    let mut batch: Vec<IntakeItem> = Vec::new();
+    batch.push(IntakeItem { surface_id: 3, has_drm: 0, is_paywall_bypass: 0, delay_ms: 500, comments_captured: 1, is_ds08_reverie: 0, indep_roots: 3, byte_size: 48000 });
+    batch.push(IntakeItem { surface_id: 1, has_drm: 0, is_paywall_bypass: 0, delay_ms: 1800, comments_captured: 24, is_ds08_reverie: 0, indep_roots: 2, byte_size: 19000 });
+    batch.push(IntakeItem { surface_id: 2, has_drm: 1, is_paywall_bypass: 0, delay_ms: 2200, comments_captured: 10, is_ds08_reverie: 0, indep_roots: 2, byte_size: 9000 });
+    batch.push(IntakeItem { surface_id: 1, has_drm: 0, is_paywall_bypass: 0, delay_ms: 1600, comments_captured: 0, is_ds08_reverie: 0, indep_roots: 2, byte_size: 4000 });
+    batch.push(IntakeItem { surface_id: 7, has_drm: 0, is_paywall_bypass: 0, delay_ms: 500, comments_captured: 1, is_ds08_reverie: 1, indep_roots: 1, byte_size: 64000 });
+
+    let mut rep = IntakeReport {
+        accepted_empirical: 0,
+        quarantined_ds08: 0,
+        halted_drm_paywall: 0,
+        rejected_incomplete: 0,
+        dag_cycle_code: 0,
+        target_drive_code: 0,
+    };
+    let mut i: usize = 0;
+    while i < batch.len() {
+        let rc: i64 = intake_check_policy(&batch[i]);
+        if rc == 1 { rep.accepted_empirical = rep.accepted_empirical + 1; }
+        else if rc == -201 { rep.quarantined_ds08 = rep.quarantined_ds08 + 1; }
+        else if rc == -401 || rc == -402 { rep.halted_drm_paywall = rep.halted_drm_paywall + 1; }
+        else { rep.rejected_incomplete = rep.rejected_incomplete + 1; }
+        i = i + 1;
+    }
+
+    let mut cu: Vec<usize> = Vec::new();
+    let mut cv: Vec<usize> = Vec::new();
+    cu.push(0); cv.push(1);
+    cu.push(1); cv.push(2);
+    if planted_fail == 0 {
+        cu.push(2); cv.push(0);
+    }
+    rep.dag_cycle_code = intake_kahn_dag_acyclic(3, &cu, &cv);
+    let c_floor: i64 = if planted_fail == 2 { 1500 } else { 2850 };
+    rep.target_drive_code = intake_route_drive(c_floor, 3400, 4100, 3900, 1);
+    rep
+}

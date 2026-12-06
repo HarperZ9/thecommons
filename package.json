@@ -35,7 +35,11 @@
     "ci": "node scripts/ci.mjs test",
     "release": "node scripts/release.mjs",
     "verify-release": "node scripts/verify-release.mjs",
-    "catalogue:refetch": "node scripts/catalogue-refetch.mjs --quotes"
+    "catalogue:refetch": "node scripts/catalogue-refetch.mjs --quotes",
+    "discord:mcp": "node mcp/discord-cmmns-mcp.mjs",
+    "discord:status": "node mcp/discord-personal-app.mjs status",
+    "discord:register": "node mcp/discord-personal-app.mjs register-commands",
+    "discord:serve": "node mcp/discord-personal-app.mjs serve"
   },
   "license": "AGPL-3.0-only",
   "keywords": [

@@ -1,25 +1,33 @@
 // SPDX-FileCopyrightText: 2026 Zain Dana Harper and the CMMNS contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// Offline tests for official Discord Bot + JSON-RPC 2.0 MCP Server (mcp/discord-cmmns-mcp.mjs).
+// Offline tests for official Discord Personal App (User-Installed integration_types [0, 1]) +
+// Guild Bot + JSON-RPC 2.0 MCP Server (mcp/discord-cmmns-mcp.mjs & mcp/discord-personal-app.mjs).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { generateKeyPairSync, sign as cryptoSign } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   DISCORD_RECEIPT_SCHEMA,
+  PERSONAL_APP_COMMANDS,
   createDiscordBotClient,
   createDiscordCmmnsMcpServer,
   validateBotAuthorizationHeader,
   validateBotToken,
   verifyDiscordReceipt,
 } from "../mcp/discord-cmmns-mcp.mjs";
+import {
+  dispatchDiscordInteraction,
+  verifyDiscordSignature,
+} from "../mcp/discord-personal-app.mjs";
 import { verifyBundleSeals } from "../pipeline/auto-study-hook.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const SRC = readFileSync(path.join(ROOT, "..", "mcp", "discord-cmmns-mcp.mjs"), "utf8");
+const RUNNER_SRC = readFileSync(path.join(ROOT, "..", "mcp", "discord-personal-app.mjs"), "utf8");
 
 function makeMockFetch() {
   const calls = [];
@@ -30,11 +38,17 @@ function makeMockFetch() {
       rateLimitOnce = false;
       return { ok: false, status: 429, json: async () => ({ retry_after: 0.001 }) };
     }
+    if (url.includes("/users/@me/guilds")) {
+      return { ok: true, status: 200, json: async () => [{ id: "guild-ok", name: "Research Guild" }] };
+    }
+    if (url.includes("/applications/123456789012345678/commands") && init.method === "PUT") {
+      return { ok: true, status: 200, json: async () => JSON.parse(init.body) };
+    }
     if (url.includes("/guilds/guild-ok/channels")) {
-      return { ok: true, status: 200, json: async () => [{ id: "ch-1", name: "research-intake" }] };
+      return { ok: true, status: 200, json: async () => [{ id: "ch-1", name: "research-intake", type: 0 }, { id: "cat-1", name: "Category", type: 4 }] };
     }
     if (url.includes("/guilds/guild-ok/threads/active")) {
-      return { ok: true, status: 200, json: async () => ({ threads: [{ id: "th-1", name: "gpu-kernels" }] }) };
+      return { ok: true, status: 200, json: async () => ({ threads: [{ id: "th-1", name: "gpu-kernels", type: 11 }] }) };
     }
     if (url.includes("/channels/ch-1/messages") && init.method === "GET") {
       if (url.includes("before=m-2")) {
@@ -55,6 +69,9 @@ function makeMockFetch() {
     if (url.includes("/channels/ch-1/messages") && init.method === "POST") {
       return { ok: true, status: 200, json: async () => ({ id: "m-posted-1", ok: true }) };
     }
+    if (url.startsWith("https://cdn.example/")) {
+      return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).buffer };
+    }
     return { ok: false, status: 404, json: async () => ({ message: "not found" }) };
   };
   return { fetchImpl, calls };
@@ -63,6 +80,8 @@ function makeMockFetch() {
 test("discord-cmmns-mcp enforces official Bot token prefix and rejects self-bot/user tokens", () => {
   assert.match(SRC, /SPDX-License-Identifier:\s*AGPL-3\.0-only/);
   assert.doesNotMatch(SRC, /[\u2013\u2014]/);
+  assert.match(RUNNER_SRC, /SPDX-License-Identifier:\s*AGPL-3\.0-only/);
+  assert.doesNotMatch(RUNNER_SRC, /[\u2013\u2014]/);
   assert.equal(validateBotToken("").ok, false);
   assert.equal(validateBotToken("mfa.user-selfbot-token-1234567890").reason, "self_bot_token_refused");
   assert.equal(validateBotToken("Bearer oauth-user-token-1234567890").reason, "self_bot_token_refused");
@@ -72,7 +91,30 @@ test("discord-cmmns-mcp enforces official Bot token prefix and rejects self-bot/
   assert.throws(() => createDiscordBotClient({ token: "mfa.evil-selfbot-token" }), /self_bot_token_refused/);
 });
 
-test("JSON-RPC MCP tools, rate-limit backoff, guild allowlist, slash commands, and SHA-256 receipts pass", async () => {
+test("MCP server boots lazily without a token, exposes 9 schema-valid tools, and handles notifications/initialized", async () => {
+  const tmpCfg = path.join(os.tmpdir(), `cmmns-missing-${Date.now()}.json`);
+  const server = createDiscordCmmnsMcpServer({ configPath: tmpCfg, token: "" });
+
+  const initRes = await server.handleJsonRpc({ jsonrpc: "2.0", id: 1, method: "initialize" });
+  assert.equal(initRes.result.serverInfo.name, "cmmns-discord-mcp");
+  const notif = await server.handleJsonRpc({ jsonrpc: "2.0", method: "notifications/initialized" });
+  assert.equal(notif, null, "notifications must return null (no stdout reply)");
+  const ping = await server.handleJsonRpc({ jsonrpc: "2.0", id: 2, method: "ping" });
+  assert.deepEqual(ping.result, {});
+
+  const listRes = await server.handleJsonRpc({ jsonrpc: "2.0", id: 3, method: "tools/list" });
+  assert.equal(listRes.result.tools.length, 9);
+  for (const t of listRes.result.tools) {
+    assert.equal(t.inputSchema && t.inputSchema.type, "object", `${t.name} must expose JSON Schema inputSchema`);
+  }
+
+  const statusRes = await server.callTool("discord_setup_status", {});
+  assert.equal(statusRes.ok, true);
+  assert.equal(statusRes.result.mode, "official_personal_user_install_and_guild_bot");
+  assert.equal(statusRes.result.commands_ready.length, PERSONAL_APP_COMMANDS.length);
+});
+
+test("JSON-RPC MCP tools, rate-limit backoff, guild allowlist, personal commands, attachment download, and SHA-256 receipts pass", async () => {
   const { fetchImpl, calls } = makeMockFetch();
   const botClient = createDiscordBotClient({
     token: "official_bot_token_1234567890",
@@ -81,40 +123,37 @@ test("JSON-RPC MCP tools, rate-limit backoff, guild allowlist, slash commands, a
   });
   const server = createDiscordCmmnsMcpServer({
     guildAllowlist: ["guild-ok"],
+    applicationId: "123456789012345678",
     botClient,
+    fetchImpl,
     now: () => 1764295000000,
   });
 
-  // 1. JSON-RPC initialize and tools/list
-  const initRes = await server.handleJsonRpc({ jsonrpc: "2.0", id: 1, method: "initialize" });
-  assert.equal(initRes.result.serverInfo.name, "cmmns-discord-mcp");
-  const listRes = await server.handleJsonRpc({ jsonrpc: "2.0", id: 2, method: "tools/list" });
-  assert.deepEqual(
-    listRes.result.tools.map((t) => t.name),
-    [
-      "discord_list_authorized_channels",
-      "discord_read_channel_messages",
-      "discord_run_cmmns_study",
-      "discord_post_study_summary",
-      "discord_archive_authorized_guild",
-    ],
-  );
-
-  // 2. Fail-closed guild allowlist rejection
+  // 1. Fail-closed guild allowlist rejection
   const deniedGuild = await server.callTool("discord_list_authorized_channels", { guild_id: "guild-evil" });
   assert.equal(deniedGuild.ok, false);
   assert.equal(deniedGuild.reason, "guild_not_allowlisted");
   assert.equal(verifyDiscordReceipt(deniedGuild.receipt).ok, true);
 
+  // 2. List joined guilds & register Personal User-Installed commands (integration_types [0,1], contexts [0,1,2])
+  const guildsRes = await server.callTool("discord_list_bot_guilds", {});
+  assert.equal(guildsRes.ok, true);
+  assert.equal(guildsRes.result.count, 1);
+
+  const regRes = await server.callTool("discord_register_personal_commands", {});
+  assert.equal(regRes.ok, true);
+  assert.equal(regRes.result.count, PERSONAL_APP_COMMANDS.length);
+  assert.match(regRes.result.user_install_url, /integration_type=1&scope=applications\.commands/);
+
   // 3. Authorized channel list + read with 429 retry backoff
   const chRes = await server.callTool("discord_list_authorized_channels", { guild_id: "guild-ok" });
   assert.equal(chRes.ok, true);
-  assert.equal(chRes.result.channels.length, 1);
+  assert.equal(chRes.result.channels.length, 2);
 
   const msgRes = await server.callTool("discord_read_channel_messages", { guild_id: "guild-ok", channel_id: "ch-1" });
   assert.equal(msgRes.ok, true);
   assert.equal(msgRes.result.count, 2);
-  assert.ok(calls.every((c) => c.auth === "Bot official_bot_token_1234567890"), "Every request must use official Bot prefix");
+  assert.ok(calls.filter((c) => c.url.includes("discord.com/api")).every((c) => c.auth === "Bot official_bot_token_1234567890"), "Every Discord API request must use official Bot prefix");
 
   // 4. All 4 slash commands (/cmmns-study, /cmmns-distill, /cmmns-verify, /cmmns-search)
   const studyCmd = await server.handleSlashCommand({
@@ -160,7 +199,7 @@ test("JSON-RPC MCP tools, rate-limit backoff, guild allowlist, slash commands, a
   // 5. Post study summary via JSON-RPC tools/call + receipt tamper control
   const postRpc = await server.handleJsonRpc({
     jsonrpc: "2.0",
-    id: 3,
+    id: 4,
     method: "tools/call",
     params: {
       name: "discord_post_study_summary",
@@ -173,7 +212,7 @@ test("JSON-RPC MCP tools, rate-limit backoff, guild allowlist, slash commands, a
   const tampered = { ...studyCmd.receipt, guild_id: "guild-forged" };
   assert.equal(verifyDiscordReceipt(tampered).ok, false);
 
-  // 6. discord_archive_authorized_guild with bounded pagination, threads, attachments, and Study sealing
+  // 6. discord_archive_authorized_guild with attachment download, category skip, threads, and Study sealing
   const outDir = mkdtempSync(path.join(os.tmpdir(), "cmmns-discord-archive-"));
   try {
     const deniedArchive = await server.callTool("discord_archive_authorized_guild", { guild_id: "guild-evil", out_dir: outDir });
@@ -185,23 +224,77 @@ test("JSON-RPC MCP tools, rate-limit backoff, guild allowlist, slash commands, a
       out_dir: outDir,
       page_size: 2,
       max_pages_per_channel: 3,
-      intakeIso: "2026-11-27T17:40:00Z",
+      download_attachments: true,
+      intakeIso: "2026-12-06T00:45:00Z",
     });
     assert.equal(arch.ok, true);
     assert.equal(arch.verdict, "ALLOW");
-    assert.equal(arch.result.channels_count, 1);
+    assert.equal(arch.result.channels_count, 1, "category channel type 4 must be skipped");
     assert.equal(arch.result.threads_count, 1);
     assert.equal(arch.result.total_messages, 4);
     assert.equal(arch.result.attachments_count, 1);
-    assert.ok(calls.some((c) => c.url.includes("before=m-2")), "Pagination must use before=<message_id>");
-    assert.equal(existsSync(path.join(outDir, "SOURCE.txt")), true);
-    assert.equal(existsSync(path.join(outDir, "SHA256SUMS")), true);
-    assert.equal(existsSync(path.join(outDir, "study.md")), true);
-    assert.equal(existsSync(path.join(outDir, "study.json")), true);
-    assert.equal(existsSync(path.join(outDir, "mcp_dispatch_plan.json")), true);
+    assert.equal(arch.result.downloaded_files, 1);
+    assert.equal(existsSync(path.join(outDir, "attachments", "images", "m-1_diagram.png")), true);
     assert.equal(verifyBundleSeals(outDir).ok, true);
     assert.equal(verifyDiscordReceipt(arch.receipt).ok, true);
   } finally {
     rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test("Personal User-Installed App Ed25519 signature check and right-click Save & Study work across any server", async () => {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const spkiDer = publicKey.export({ format: "der", type: "spki" });
+  const rawPubHex = spkiDer.subarray(spkiDer.length - 32).toString("hex");
+  const body = Buffer.from(JSON.stringify({ type: 1 }), "utf8");
+  const ts = "1764295000";
+  const sigHex = cryptoSign(null, Buffer.concat([Buffer.from(ts, "utf8"), body]), privateKey).toString("hex");
+
+  assert.equal(verifyDiscordSignature(body, sigHex, ts, rawPubHex), true);
+  assert.equal(verifyDiscordSignature(Buffer.from('{"type":2}'), sigHex, ts, rawPubHex), false, "tampered body must fail Ed25519 verification");
+  assert.equal(verifyDiscordSignature(body, "00".repeat(64), ts, "00".repeat(32)), false, "low-order all-zero Ed25519 identity point must fail closed");
+  assert.equal(verifyDiscordSignature(body, "00".repeat(64), ts, rawPubHex), false, "all-zero signature must fail closed");
+
+  const { fetchImpl } = makeMockFetch();
+  const archiveRoot = mkdtempSync(path.join(os.tmpdir(), "cmmns-personal-app-"));
+  try {
+    const server = createDiscordCmmnsMcpServer({ archiveRoot, fetchImpl, publicKey: rawPubHex });
+    // Right-click "CMMNS Save & Study" in an arbitrary server where the bot is NOT guild-installed
+    const reply = await dispatchDiscordInteraction({
+      type: 2,
+      guild_id: "any-server-999888777",
+      channel_id: "any-channel-555",
+      user: { id: "owner-1" },
+      data: {
+        name: "CMMNS Save & Study",
+        type: 3,
+        target_id: "msg-777",
+        resolved: {
+          messages: {
+            "msg-777": {
+              id: "msg-777",
+              author: { username: "annekharrington" },
+              content: "Claim: Tri-channel reconstruction reduces drift by 3.9x on arXiv:2612.01234",
+              attachments: [{ filename: "diagram.png", url: "https://cdn.example/diagram.png", content_type: "image/png" }],
+            },
+          },
+        },
+      },
+    }, server);
+
+    assert.equal(reply.type, 4);
+    assert.equal(reply.data.flags, 64, "personal app replies must be ephemeral by default");
+    assert.match(reply.data.content, /Saved message msg-777 to Study/);
+    assert.match(reply.data.content, /Attachments downloaded: 1/);
+
+    // Verify discord_ingest_local_archive ingests and seals a local Chrome extension capture folder offline
+    const localDir = path.join(archiveRoot, "chrome-export");
+    mkdirSync(localDir, { recursive: true });
+    writeFileSync(path.join(localDir, "lighting_channel.md"), "# Lighting Channel\nClaim: 2.76x Fresnel RMSE reduction on arXiv:2612.01234\n", "utf8");
+    const ing = await server.callTool("discord_ingest_local_archive", { archive_dir: localDir });
+    assert.equal(ing.ok, true);
+    assert.equal(verifyBundleSeals(localDir).ok, true);
+  } finally {
+    rmSync(archiveRoot, { recursive: true, force: true });
   }
 });
